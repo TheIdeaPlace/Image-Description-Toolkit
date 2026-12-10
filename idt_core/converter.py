@@ -25,15 +25,19 @@ MIME_TYPES: dict[str, str] = {
 _NEEDS_CONVERSION = frozenset({".heic", ".heif", ".bmp", ".tiff", ".tif"})
 
 
-def load_for_api(path: Path) -> tuple[bytes, str]:
+def load_for_api(path: Path, keep_heic: bool = False) -> tuple[bytes, str]:
     """
     Load an image as bytes ready for an AI provider API call.
     HEIC/HEIF and BMP are converted to JPEG in memory.
     TIFF is also converted because several cloud providers reject it.
+    ``keep_heic`` sends a HEIC/HEIF file's own bytes instead, for a provider
+    that decodes it itself (``BaseProvider.accepts_heic``).
     Returns (image_bytes, mime_type).
     """
     suffix = path.suffix.lower()
     if suffix in (".heic", ".heif"):
+        if keep_heic:
+            return path.read_bytes(), "image/heic" if suffix == ".heic" else "image/heif"
         return _heic_to_jpeg_bytes(path)
     if suffix in (".bmp", ".tiff", ".tif"):
         return _pil_to_jpeg_bytes(path)

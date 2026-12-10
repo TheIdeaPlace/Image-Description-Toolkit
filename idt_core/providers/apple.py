@@ -778,9 +778,11 @@ def usage_tokens(data: dict) -> Tuple[int, int]:
 # ---------------------------------------------------------------------------
 
 #: Verified accepted as data URLs. Anything else is re-encoded rather than
-#: gambled on — the caller has already converted HEIC, BMP and TIFF, so this
-#: catches GIF and WebP.
-SUPPORTED_IMAGE_MIMES = ("image/jpeg", "image/png")
+#: gambled on: the caller has already converted BMP and TIFF, so this catches
+#: GIF and WebP. HEIC was checked on macOS 27.3 (M1, 12/9/2026): fm decodes it
+#: with ImageIO and describes it as it does the same photo as a JPEG, and it
+#: rejects undecodable bytes labelled image/heic with HTTP 400 (#532).
+SUPPORTED_IMAGE_MIMES = ("image/jpeg", "image/png", "image/heic", "image/heif")
 
 #: fm serve drops the connection on a request that's too large: two photos of 8.5 and 14 MB
 #: together failed where one went through. The exact limit isn't known, so a picture over
@@ -793,6 +795,10 @@ FIT_LONG_EDGE = 4096
 def _as_supported_image(image_bytes: bytes, mime_type: str) -> Tuple[bytes, str]:
     from idt_core.converter import fit_image
 
+    if mime_type in ("image/heic", "image/heif") and len(image_bytes) > MAX_IMAGE_BYTES:
+        # Only an oversized HEIC is decoded here, to be scaled down as a JPEG.
+        import pillow_heif
+        pillow_heif.register_heif_opener()
     image_bytes, mime_type = fit_image(image_bytes, mime_type, MAX_IMAGE_BYTES, FIT_LONG_EDGE)
     if mime_type in SUPPORTED_IMAGE_MIMES:
         return image_bytes, mime_type
@@ -860,6 +866,9 @@ def describe_settings(model: str, opts) -> Tuple[int, Optional[float]]:
 
 class AppleProvider(BaseProvider):
     """One image, one prompt, one description, entirely on this Mac."""
+
+    # A HEIC goes to fm as it is: macOS decodes it, so no lossy JPEG step (#532).
+    accepts_heic = True
 
     def __init__(self, model: str = DEFAULT_MODEL, check: bool = True, options=None):
         self._model = model or DEFAULT_MODEL

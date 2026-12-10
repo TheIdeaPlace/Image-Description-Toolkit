@@ -1,8 +1,10 @@
 # Image Description Toolkit v4.9.2
 
 **Image Description Toolkit (IDT) writes text descriptions of your images, using AI, in
-bulk.** 4.9.2 fixes one thing: ImageDescriber now gives the on-device models, Windows AI
-and Apple Intelligence, your photos at full size, the way the `idt` command line always has.
+bulk.** 4.9.2 changes how your photos reach the on-device models. ImageDescriber now gives
+Windows AI and Apple Intelligence your photos at full size, the way the `idt` command line
+always has. On a Mac, Apple Intelligence now gets iPhone photos exactly as taken, with no
+conversion at all.
 
 If you already have IDT, ImageDescriber offers this update on its daily check, or from
 Help, Check for Updates. Everything new in 4.9.1 and 4.9.0 is below as well, so this page
@@ -34,6 +36,20 @@ all 8 at full size
 - Every other provider works as before.
 
 Windows' content filter still declines some pictures at any size. See Known limitations.
+
+### Apple Intelligence gets iPhone photos exactly as taken
+
+IDT used to convert every HEIC photo to a JPEG before sending it to any provider, which
+loses a little detail each time. macOS reads HEIC itself, and Apple's model takes it
+directly: in a test on a MacBook Air M1 with macOS 27.3, it described the original HEIC and
+the converted JPEG of the same photo alike. So with Apple Intelligence, in ImageDescriber
+and on the command line, a HEIC now goes to the model as it is
+([#532](https://github.com/TheIdeaPlace/Image-Description-Toolkit/issues/532)).
+
+- A HEIC larger than 10 MB is still made smaller first, as a JPEG.
+- IDT still keeps a JPEG copy in the workspace for the HTML report and the viewer.
+- Windows AI and the online providers still get a JPEG. Windows can read HEIC only with
+  extensions that not every PC has.
 
 ### Two smaller fixes to how pictures are sent
 

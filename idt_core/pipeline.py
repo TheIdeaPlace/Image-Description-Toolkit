@@ -114,6 +114,12 @@ def describe_with_refusal_fallback(describe, prompt_name: str, prompt_text: str,
     raise refusal
 
 
+def _accepts_heic(provider) -> bool:
+    """Whether ``provider`` takes a HEIC as it is (``BaseProvider.accepts_heic``). A strict
+    ``is True``, so a test double whose attributes are all truthy isn't taken for one."""
+    return getattr(provider, "accepts_heic", False) is True
+
+
 def _builtin_prompt(name: str) -> Optional[str]:
     from .config import UserConfig
     return UserConfig.load().get_prompt_text(name)
@@ -199,7 +205,12 @@ class Pipeline:
                     meta_context = meta.prompt_context()
                     item.metadata = meta.to_dict()
 
-            image_bytes, mime_type = load_for_api(item.processable_path)
+            # A provider that decodes HEIC itself gets the original; the JPEG copy above is
+            # still kept, for reports and viewers that can't show HEIC (#532).
+            if is_heic(item.source_path) and _accepts_heic(self.provider):
+                image_bytes, mime_type = load_for_api(item.source_path, keep_heic=True)
+            else:
+                image_bytes, mime_type = load_for_api(item.processable_path)
             result, prompt_name, prompt_text = describe_with_refusal_fallback(
                 lambda p: self.provider.describe(image_bytes, mime_type, p),
                 options.prompt_name, options.prompt_text,
@@ -742,7 +753,12 @@ class WorkspacePipeline:
             if meta:
                 item.metadata = meta.to_dict()
 
-            image_bytes, mime_type = load_for_api(read_path)
+            # A provider that decodes HEIC itself gets the bundle's original; the converted
+            # copy is still made, for reports and viewers that can't show HEIC (#532).
+            if is_heic(bundle_image) and _accepts_heic(self.provider):
+                image_bytes, mime_type = load_for_api(bundle_image, keep_heic=True)
+            else:
+                image_bytes, mime_type = load_for_api(read_path)
             result, prompt_name, prompt_text = describe_with_refusal_fallback(
                 lambda p: self.provider.describe(image_bytes, mime_type, p),
                 options.prompt_name, options.prompt_text,

@@ -2091,7 +2091,9 @@ class AppleProvider(AIProvider):
         try:
             core = _CoreProvider(model=model or DEFAULT_MODEL,
                                  options=user_options("apple"))
-            image_bytes, mime_type = load_for_api(Path(image_path))
+            # A HEIC goes as it is: macOS decodes it, as `idt describe` sends it (#532).
+            image_bytes, mime_type = load_for_api(Path(image_path),
+                                                  keep_heic=core.accepts_heic is True)
             result = core.describe(image_bytes, mime_type, prompt)
         except AppleFMError as exc:
             message = str(exc)

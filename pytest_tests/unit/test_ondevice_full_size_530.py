@@ -197,3 +197,25 @@ def test_windows_ai_gets_the_same_bytes_as_the_cli(monkeypatch, heic, tmp_path):
     gui_bytes, gui_mime = core._as_supported_image(gui_bytes, gui_mime)
     assert gui_mime == cli_mime
     assert gui_bytes == cli_bytes
+
+
+def test_apple_in_imagedescriber_gets_the_heic_as_it_is(monkeypatch, heic):
+    """ImageDescriber's Apple adapter sends a HEIC's own bytes, as the CLI does (#532)."""
+    import idt_core.providers.apple as core
+    from idt_core.providers.base import DescriptionResult
+
+    sent = []
+
+    def describe(self, data, mime, prompt):
+        sent.append((data, mime))
+        return DescriptionResult(text="Described.", provider="apple", model="system")
+
+    monkeypatch.setattr(core, "check_ready", lambda *a, **k: None)
+    monkeypatch.setattr(core.AppleProvider, "describe", describe)
+    monkeypatch.setattr(workers_wx.ProcessingWorker, "_provider_cache",
+                        {"apple_system_": ai_providers.AppleProvider()})
+    w = workers_wx.ProcessingWorker(None, str(heic), "apple", "system", "narrative", "", None)
+    w._process_with_ai(str(heic), "Describe it.")
+    data, mime = sent[-1]
+    assert mime == "image/heic"
+    assert data == heic.read_bytes()

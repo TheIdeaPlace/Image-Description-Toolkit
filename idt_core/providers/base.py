@@ -63,6 +63,11 @@ class EmptyAnswerError(RuntimeError):
 
 
 class BaseProvider(ABC):
+    #: True for a provider whose model decodes HEIC itself, so a HEIC photo is sent as it
+    #: is rather than re-encoded as a JPEG first (``load_for_api(keep_heic=True)``). Set
+    #: only where it has been checked against the real service (#532).
+    accepts_heic = False
+
     @abstractmethod
     def describe(self, image_bytes: bytes, mime_type: str, prompt: str) -> DescriptionResult:
         """

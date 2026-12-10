@@ -9,6 +9,10 @@
 - Apple Intelligence, in ImageDescriber and on the command line: a picture over 10 MB is scaled down before it's sent, since Apple's model server drops a request that's too large.
 - A TIFF with a rotation in its EXIF is turned upright before it's sent to any provider, on the command line and in ImageDescriber. It used to reach the model on its side.
 
+**Apple Intelligence gets HEIC photos as they are (#532)**
+- On macOS 27.3, `fm serve` decodes `image/heic` itself and described each test photo as it did the converted JPEG; undecodable bytes are refused with HTTP 400. So with Apple Intelligence a HEIC is no longer re-encoded as a JPEG first, in ImageDescriber or `idt describe`. A HEIC over 10 MB is still scaled down as a JPEG.
+- `BaseProvider.accepts_heic` marks a provider that takes HEIC; only Apple sets it. The workspace still keeps its converted JPEG copy for reports and the viewer. Windows AI still converts: its half of #532 needs the helper to check for the HEVC codec.
+
 ## [4.9.1] - 2026-11-27
 
 ### 🐛 Bug Fixes
