@@ -173,6 +173,49 @@ def test_another_400_keeps_the_server_detail(monkeypatch):
     assert caught.value.per_image is False
 
 
+def test_a_turned_heic_is_converted_upright(tmp_path, monkeypatch):
+    """fm ignores irot (checked on macOS 27.3), and about a third of iPhone photos are stored
+    turned, so those go as an upright JPEG rather than as they are."""
+    import idt_core.converter as conv
+
+    heic = _heic(tmp_path / "turned.heic")
+    monkeypatch.setattr(conv, "heif_is_stored_upright", lambda data: False)
+    data, mime = load_for_api(heic, keep_heic=True)
+    assert mime == "image/jpeg"
+
+
+def test_reading_irot_and_imir():
+    from idt_core.converter import heif_is_stored_upright
+
+    def box(kind, payload):
+        return (8 + len(payload)).to_bytes(4, "big") + kind + payload
+
+    head = b"\0\0\0\x18ftypheic\0\0\0\0mif1heic"
+    assert heif_is_stored_upright(head + box(b"irot", b"\x00"))
+    assert not heif_is_stored_upright(head + box(b"irot", b"\x03"))   # 270
+    assert not heif_is_stored_upright(head + box(b"irot", b"\x02"))   # 180
+    assert not heif_is_stored_upright(head + box(b"imir", b"\x00"))
+    assert heif_is_stored_upright(head)
+
+
+def test_apple_turns_a_rotation_tagged_jpeg_upright():
+    """fm ignores EXIF Orientation too, so a tagged JPEG is turned before it's sent."""
+    img = Image.new("RGB", (400, 200), "white")
+    exif = img.getexif()
+    exif[0x0112] = 6
+    tagged = io.BytesIO()
+    img.save(tagged, format="JPEG", exif=exif)
+    data, mime = apple._as_supported_image(tagged.getvalue(), "image/jpeg")
+    with Image.open(io.BytesIO(data)) as out:
+        assert mime == "image/jpeg" and out.size == (200, 400)
+        assert out.getexif().get(0x0112, 1) == 1
+
+    plain = io.BytesIO()
+    img.save(plain, format="JPEG")
+    data, _ = apple._as_supported_image(plain.getvalue(), "image/jpeg")
+    assert data == plain.getvalue(), "an untagged JPEG goes as it is"
+
+
 def test_a_truthy_mock_is_not_taken_for_a_heic_provider(tmp_path):
     from unittest.mock import MagicMock
     from idt_core.pipeline import _accepts_heic

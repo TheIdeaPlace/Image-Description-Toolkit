@@ -798,7 +798,9 @@ def usage_tokens(data: dict) -> Tuple[int, int]:
 #: gambled on: the caller has already converted BMP and TIFF, so this catches
 #: GIF and WebP. HEIC was checked on macOS 27.3 (M1, 12/9/2026): fm decodes it
 #: with ImageIO and describes it as it does the same photo as a JPEG, and it
-#: rejects undecodable bytes labelled image/heic with HTTP 400 (#532). Only the
+#: rejects undecodable bytes labelled image/heic with HTTP 400 (#532). It does
+#: NOT apply a HEIF irot box or a JPEG's EXIF Orientation: it sees the stored
+#: pixels, so a turned photo must be turned upright before it is sent. Only the
 #: image/heic label was checked, so load_for_api uses it for .heif files too, and
 #: image/heif is re-encoded.
 SUPPORTED_IMAGE_MIMES = ("image/jpeg", "image/png", "image/heic")
@@ -820,6 +822,12 @@ def _as_supported_image(image_bytes: bytes, mime_type: str) -> Tuple[bytes, str]
         import pillow_heif
         pillow_heif.register_heif_opener()
     image_bytes, mime_type = fit_image(image_bytes, mime_type, MAX_IMAGE_BYTES, FIT_LONG_EDGE)
+    if mime_type != "image/heic":
+        # fm ignores EXIF Orientation (checked on macOS 27.3 with a four-colour test
+        # picture), so a phone JPEG tagged "rotate" would reach the model on its side.
+        # load_for_api only keeps a HEIC that is stored upright.
+        from idt_core.converter import upright_image
+        image_bytes, mime_type = upright_image(image_bytes, mime_type)
     if mime_type in SUPPORTED_IMAGE_MIMES:
         return image_bytes, mime_type
     import io

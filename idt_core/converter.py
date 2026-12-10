@@ -40,6 +40,41 @@ def is_hevc_heif(data: bytes) -> bool:
     return any(b in _HEVC_HEIF_BRANDS for b in brands)
 
 
+def heif_is_stored_upright(data: bytes) -> bool:
+    """Whether a HEIF file's pixels are stored the way up they're shown: no ``irot`` box
+    turns them and no ``imir`` box mirrors them. About a third of iPhone photos are stored
+    turned (irot 270 or 180).
+
+    Conservative: any ``irot`` with a non-zero angle anywhere, or any ``imir``, counts as
+    turned, including a thumbnail's, or the same four bytes by chance in the image data.
+    A false "turned" only means the photo is converted, which is always safe."""
+    i = data.find(b"irot")
+    while i >= 0:
+        if i + 4 < len(data) and data[i + 4] & 3:
+            return False
+        i = data.find(b"irot", i + 4)
+    return b"imir" not in data
+
+
+def upright_image(image_bytes: bytes, mime_type: str) -> tuple[bytes, str]:
+    """``(bytes, mime)`` with any EXIF rotation applied to the pixels, for a model that
+    ignores the Orientation tag (Apple's fm serve ignores it, and HEIF's irot, as checked
+    on macOS 27.3, 12/9/2026). Unchanged when there's no tag or it's 1; otherwise turned
+    upright and saved as a JPEG."""
+    from PIL import Image, ImageOps
+    try:
+        img = Image.open(io.BytesIO(image_bytes))
+        orientation = img.getexif().get(0x0112, 1)
+    except Exception:                                               # noqa: BLE001
+        return image_bytes, mime_type
+    if orientation in (None, 0, 1):
+        return image_bytes, mime_type
+    img = _flatten(ImageOps.exif_transpose(img))
+    out = io.BytesIO()
+    img.save(out, format="JPEG", quality=92)
+    return out.getvalue(), "image/jpeg"
+
+
 def load_for_api(path: Path, keep_heic: bool = False) -> tuple[bytes, str]:
     """
     Load an image as bytes ready for an AI provider API call.
@@ -48,14 +83,16 @@ def load_for_api(path: Path, keep_heic: bool = False) -> tuple[bytes, str]:
     ``keep_heic`` sends a HEIC/HEIF file's own bytes instead, labelled
     image/heic, for a provider that decodes it itself
     (``BaseProvider.accepts_heic``), but only when the bytes really are HEVC
-    HEIF: a JPEG renamed .heic, or an AVIF, is converted as before.
+    HEIF stored upright: a JPEG renamed .heic, an AVIF, or a photo stored
+    turned (which the model would see on its side) is converted as before,
+    and the conversion turns it upright.
     Returns (image_bytes, mime_type).
     """
     suffix = path.suffix.lower()
     if suffix in (".heic", ".heif"):
         if keep_heic:
             data = path.read_bytes()
-            if is_hevc_heif(data):
+            if is_hevc_heif(data) and heif_is_stored_upright(data):
                 # image/heic for .heif too: it is the label checked against fm.
                 return data, "image/heic"
         return _heic_to_jpeg_bytes(path)

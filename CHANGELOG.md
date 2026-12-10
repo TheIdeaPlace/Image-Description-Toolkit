@@ -10,7 +10,8 @@
 - A TIFF with a rotation in its EXIF is turned upright before it's sent to any provider, on the command line and in ImageDescriber. It used to reach the model on its side.
 
 **Apple Intelligence gets HEIC photos as they are (#532)**
-- On macOS 27.3, `fm serve` decodes `image/heic` itself and described each test photo as it did the converted JPEG; undecodable bytes are refused with HTTP 400. So with Apple Intelligence a HEIC is no longer re-encoded as a JPEG first, in ImageDescriber or `idt describe`. A HEIC over 10 MB is still scaled down as a JPEG.
+- On macOS 27.3, `fm serve` decodes `image/heic` itself; undecodable bytes are refused with HTTP 400, now reported as "Apple Intelligence couldn't read this picture" and marked per image. So with Apple Intelligence a HEIC stored upright is no longer re-encoded as a JPEG first, in ImageDescriber or `idt describe`. Only bytes with an HEVC HEIF brand count, always labelled `image/heic`. A HEIC over 10 MB is still scaled down as a JPEG.
+- `fm serve` applies neither a HEIF `irot`/`imir` nor a JPEG's EXIF Orientation: a four-colour test picture read the same with and without the tag. About a third of iPhone HEICs are stored turned (irot 270 or 180), so those are still converted, upright. And a JPEG or PNG tagged with a rotation is now turned upright before it goes to Apple; before, Apple described such photos on their side, in every version.
 - `BaseProvider.accepts_heic` marks a provider that takes HEIC; only Apple sets it. The workspace still keeps its converted JPEG copy for reports and the viewer. Windows AI still converts: its half of #532 needs the helper to check for the HEVC codec.
 
 ## [4.9.1] - 2026-11-27

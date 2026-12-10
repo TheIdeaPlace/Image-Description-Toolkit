@@ -45,6 +45,10 @@ directly. So with Apple Intelligence, in ImageDescriber and on the command line,
 goes to the model as it is
 ([#532](https://github.com/TheIdeaPlace/Image-Description-Toolkit/issues/532)).
 
+- About a third of iPhone photos are stored turned on their side or upside down, with a
+  note saying which way up to show them. Apple's model ignores that note, so those photos
+  are still converted, and the conversion turns them the right way up. Only photos stored
+  upright go as they are.
 - A HEIC larger than 10 MB is still made smaller first, as a JPEG.
 - A file named .heic that isn't really HEIC, such as a renamed JPEG, is converted as before.
 - If Apple's model can't read a picture, IDT says so in a sentence ("Apple Intelligence
@@ -52,6 +56,13 @@ goes to the model as it is
 - IDT still keeps a JPEG copy in the workspace for the HTML report and the viewer.
 - Windows AI and the online providers still get a JPEG. Windows can read HEIC only with
   extensions that not every PC has.
+
+### Photos turned on their side reach Apple Intelligence the right way up
+
+A JPEG from a phone or camera is often stored on its side, with a tag saying to turn it
+when it's shown. Apple's model ignores that tag, so with Apple Intelligence those photos
+were described on their side, in every earlier version. IDT now turns them upright before
+sending them, in ImageDescriber and on the command line.
 
 ### Two smaller fixes to how pictures are sent
 
