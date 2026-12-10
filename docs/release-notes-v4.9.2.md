@@ -3,8 +3,8 @@
 **Image Description Toolkit (IDT) writes text descriptions of your images, using AI, in
 bulk.** 4.9.2 changes how your photos reach the on-device models. ImageDescriber now gives
 Windows AI and Apple Intelligence your photos at full size, the way the `idt` command line
-always has. On a Mac, Apple Intelligence now gets iPhone photos exactly as taken, with no
-conversion at all.
+always has. On a Mac, Apple Intelligence now gets iPhone photos in their original HEIC
+format instead of a converted copy.
 
 If you already have IDT, ImageDescriber offers this update on its daily check, or from
 Help, Check for Updates. Everything new in 4.9.1 and 4.9.0 is below as well, so this page
@@ -37,16 +37,18 @@ all 8 at full size
 
 Windows' content filter still declines some pictures at any size. See Known limitations.
 
-### Apple Intelligence gets iPhone photos exactly as taken
+### Apple Intelligence gets iPhone photos in their original format
 
 IDT used to convert every HEIC photo to a JPEG before sending it to any provider, which
 loses a little detail each time. macOS reads HEIC itself, and Apple's model takes it
-directly: in a test on a MacBook Air M1 with macOS 27.3, it described the original HEIC and
-the converted JPEG of the same photo alike. So with Apple Intelligence, in ImageDescriber
-and on the command line, a HEIC now goes to the model as it is
+directly. So with Apple Intelligence, in ImageDescriber and on the command line, a HEIC now
+goes to the model as it is
 ([#532](https://github.com/TheIdeaPlace/Image-Description-Toolkit/issues/532)).
 
 - A HEIC larger than 10 MB is still made smaller first, as a JPEG.
+- A file named .heic that isn't really HEIC, such as a renamed JPEG, is converted as before.
+- If Apple's model can't read a picture, IDT says so in a sentence ("Apple Intelligence
+  couldn't read this picture") and carries on with the rest of the batch.
 - IDT still keeps a JPEG copy in the workspace for the HTML report and the viewer.
 - Windows AI and the online providers still get a JPEG. Windows can read HEIC only with
   extensions that not every PC has.

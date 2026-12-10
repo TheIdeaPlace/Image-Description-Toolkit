@@ -25,19 +25,39 @@ MIME_TYPES: dict[str, str] = {
 _NEEDS_CONVERSION = frozenset({".heic", ".heif", ".bmp", ".tiff", ".tif"})
 
 
+#: ISO BMFF brands of HEVC-coded HEIF (still images and sequences).
+_HEVC_HEIF_BRANDS = frozenset({b"heic", b"heix", b"heim", b"heis",
+                               b"hevc", b"hevx", b"hevm", b"hevs"})
+
+
+def is_hevc_heif(data: bytes) -> bool:
+    """Whether ``data`` is a HEVC HEIF file, by its ``ftyp`` box: the major brand or any
+    compatible brand. Generic ``mif1`` alone isn't enough: AVIF uses it too."""
+    if len(data) < 16 or data[4:8] != b"ftyp":
+        return False
+    size = min(int.from_bytes(data[0:4], "big"), len(data), 4096)
+    brands = [data[8:12]] + [data[i:i + 4] for i in range(16, size - 3, 4)]
+    return any(b in _HEVC_HEIF_BRANDS for b in brands)
+
+
 def load_for_api(path: Path, keep_heic: bool = False) -> tuple[bytes, str]:
     """
     Load an image as bytes ready for an AI provider API call.
     HEIC/HEIF and BMP are converted to JPEG in memory.
     TIFF is also converted because several cloud providers reject it.
-    ``keep_heic`` sends a HEIC/HEIF file's own bytes instead, for a provider
-    that decodes it itself (``BaseProvider.accepts_heic``).
+    ``keep_heic`` sends a HEIC/HEIF file's own bytes instead, labelled
+    image/heic, for a provider that decodes it itself
+    (``BaseProvider.accepts_heic``), but only when the bytes really are HEVC
+    HEIF: a JPEG renamed .heic, or an AVIF, is converted as before.
     Returns (image_bytes, mime_type).
     """
     suffix = path.suffix.lower()
     if suffix in (".heic", ".heif"):
         if keep_heic:
-            return path.read_bytes(), "image/heic" if suffix == ".heic" else "image/heif"
+            data = path.read_bytes()
+            if is_hevc_heif(data):
+                # image/heic for .heif too: it is the label checked against fm.
+                return data, "image/heic"
         return _heic_to_jpeg_bytes(path)
     if suffix in (".bmp", ".tiff", ".tif"):
         return _pil_to_jpeg_bytes(path)

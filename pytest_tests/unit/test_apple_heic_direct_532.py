@@ -97,6 +97,82 @@ def test_the_cli_pipeline_sends_heic_only_to_a_provider_that_takes_it(tmp_path, 
     assert list((ws.path / "derived").rglob("*.jpg"))
 
 
+def test_a_heif_file_is_labelled_image_heic(tmp_path):
+    """Only the image/heic label was checked against fm, so .heif files use it too."""
+    heif = _heic(tmp_path / "p.heif")
+    data, mime = load_for_api(heif, keep_heic=True)
+    assert data == heif.read_bytes() and mime == "image/heic"
+
+
+def test_a_jpeg_named_heic_is_converted_not_sent_as_heic(tmp_path):
+    """The bytes decide, not the extension: a renamed JPEG would get a 400 from fm."""
+    fake = tmp_path / "renamed.heic"
+    Image.new("RGB", (30, 20), "blue").save(fake, format="JPEG")
+    data, mime = load_for_api(fake, keep_heic=True)
+    assert mime == "image/jpeg" and data != fake.read_bytes()
+
+
+def test_only_hevc_heif_brands_count():
+    from idt_core.converter import is_hevc_heif
+
+    def ftyp(major, *compatible):
+        brands = major + b"\0\0\0\0" + b"".join(compatible)
+        return (8 + len(brands)).to_bytes(4, "big") + b"ftyp" + brands + b"\0" * 8
+
+    assert is_hevc_heif(ftyp(b"heic", b"mif1", b"heic"))
+    assert is_hevc_heif(ftyp(b"mif1", b"mif1", b"heic"))   # generic major, HEVC compatible
+    assert not is_hevc_heif(ftyp(b"avif", b"mif1", b"avif"))
+    assert not is_hevc_heif(ftyp(b"mif1", b"mif1", b"avif"))
+    assert not is_hevc_heif(b"\xff\xd8\xff\xe0" + b"\0" * 20)
+
+
+class _Response:
+    def __init__(self, status, body):
+        self.status, self._body = status, body
+
+    def read(self):
+        return self._body
+
+
+class _Conn:
+    def __init__(self, status, body):
+        self._r = _Response(status, body)
+
+    def request(self, *a, **k):
+        pass
+
+    def getresponse(self):
+        return self._r
+
+    def close(self):
+        pass
+
+
+def test_an_undecodable_picture_gets_a_plain_sentence(monkeypatch):
+    """fm's 400 for bytes ImageIO can't read becomes a sentence, marked as this picture's
+    problem so a batch carries on, instead of the server's JSON."""
+    body = (b'{"error":{"code":"400","message":"Invalid request: invalid image data: '
+            b'ImageIO could not decode the image bytes","type":"invalid_request_error"}}')
+    server = apple.FmServer()
+    monkeypatch.setattr(server, "ensure_running", lambda *a, **k: "/tmp/sock")
+    monkeypatch.setattr(apple, "_UnixHTTPConnection", lambda *a, **k: _Conn(400, body))
+    with pytest.raises(apple.AppleFMError) as caught:
+        server.open_chat({"x": 1}, 5)
+    assert str(caught.value) == apple.UNDECODABLE_IMAGE_HINT
+    assert caught.value.per_image is True and caught.value.status_code == 400
+
+
+def test_another_400_keeps_the_server_detail(monkeypatch):
+    server = apple.FmServer()
+    monkeypatch.setattr(server, "ensure_running", lambda *a, **k: "/tmp/sock")
+    monkeypatch.setattr(apple, "_UnixHTTPConnection",
+                        lambda *a, **k: _Conn(400, b'{"error":"bad temperature"}'))
+    with pytest.raises(apple.AppleFMError) as caught:
+        server.open_chat({"x": 1}, 5)
+    assert "bad temperature" in str(caught.value)
+    assert caught.value.per_image is False
+
+
 def test_a_truthy_mock_is_not_taken_for_a_heic_provider(tmp_path):
     from unittest.mock import MagicMock
     from idt_core.pipeline import _accepts_heic

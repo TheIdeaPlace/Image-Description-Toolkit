@@ -47,10 +47,13 @@ import socket
 import subprocess
 import tempfile
 import threading
+import logging
 import time
 from typing import Iterator, List, Optional, Sequence, Tuple
 
 from .base import BaseProvider, DescriptionResult
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "APPLE_MODELS",
@@ -173,6 +176,17 @@ _MODEL_MANAGER_MARKER = "ModelManagerError"
 MODEL_MANAGER_HINT = (
     "Apple Intelligence could not load its model for this request. This is "
     "usually momentary and succeeds when tried again."
+)
+
+#: fm's HTTP 400 for an image ImageIO can't decode (seen 12/9/2026 on macOS 27.3:
+#: "Invalid request: invalid image data: ImageIO could not decode the image bytes").
+#: Now that a HEIC goes to fm as it is (#532), a damaged one fails there rather than
+#: in IDT's own decoder, so it gets a plain sentence and is marked as this picture's
+#: problem, not a reason to stop the batch.
+_UNDECODABLE_IMAGE_MARKER = "invalid image data"
+UNDECODABLE_IMAGE_HINT = (
+    "Apple Intelligence couldn't read this picture. The file may be damaged, or in a "
+    "format macOS can't open."
 )
 
 _CONTEXT_MARKER = "exceeded the model's context size"
@@ -601,6 +615,9 @@ class FmServer:
                 raise AppleFMError(CONTEXT_HINT)
             if _GUARDRAIL_MARKER in detail:
                 raise AppleFMError(GUARDRAIL_HINT, per_image=True, prompt_may_help=True)
+            if response.status == 400 and _UNDECODABLE_IMAGE_MARKER in detail:
+                logger.info("fm could not decode an image: %s", detail)
+                raise AppleFMError(UNDECODABLE_IMAGE_HINT, status_code=400, per_image=True)
             if _MODEL_MANAGER_MARKER in detail:
                 # 503 rather than the 500 the server sent: this one is worth
                 # retrying, and the status is what both classifiers read first.
@@ -781,8 +798,10 @@ def usage_tokens(data: dict) -> Tuple[int, int]:
 #: gambled on: the caller has already converted BMP and TIFF, so this catches
 #: GIF and WebP. HEIC was checked on macOS 27.3 (M1, 12/9/2026): fm decodes it
 #: with ImageIO and describes it as it does the same photo as a JPEG, and it
-#: rejects undecodable bytes labelled image/heic with HTTP 400 (#532).
-SUPPORTED_IMAGE_MIMES = ("image/jpeg", "image/png", "image/heic", "image/heif")
+#: rejects undecodable bytes labelled image/heic with HTTP 400 (#532). Only the
+#: image/heic label was checked, so load_for_api uses it for .heif files too, and
+#: image/heif is re-encoded.
+SUPPORTED_IMAGE_MIMES = ("image/jpeg", "image/png", "image/heic")
 
 #: fm serve drops the connection on a request that's too large: two photos of 8.5 and 14 MB
 #: together failed where one went through. The exact limit isn't known, so a picture over
@@ -795,8 +814,9 @@ FIT_LONG_EDGE = 4096
 def _as_supported_image(image_bytes: bytes, mime_type: str) -> Tuple[bytes, str]:
     from idt_core.converter import fit_image
 
-    if mime_type in ("image/heic", "image/heif") and len(image_bytes) > MAX_IMAGE_BYTES:
-        # Only an oversized HEIC is decoded here, to be scaled down as a JPEG.
+    if mime_type in ("image/heic", "image/heif"):
+        # Only an oversized HEIC, or one labelled image/heif, is decoded here, to be
+        # sent as a JPEG; pillow_heif applies its rotation.
         import pillow_heif
         pillow_heif.register_heif_opener()
     image_bytes, mime_type = fit_image(image_bytes, mime_type, MAX_IMAGE_BYTES, FIT_LONG_EDGE)

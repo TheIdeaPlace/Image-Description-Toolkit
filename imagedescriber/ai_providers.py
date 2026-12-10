@@ -2043,8 +2043,9 @@ class AppleProvider(AIProvider):
     account: images never leave the Mac.
     """
 
-    # load_for_api decodes a HEIC at full size; the core provider scales only a picture over
-    # 10 MB, and Apple's server resizes internally.
+    # describe_image sends a HEIC's own bytes (macOS decodes it, #532) and anything else as
+    # load_for_api reads it; the core provider scales only a picture over 10 MB, and Apple's
+    # server resizes internally.
     prepares_own_images = True
 
     def __init__(self):
@@ -2093,7 +2094,7 @@ class AppleProvider(AIProvider):
                                  options=user_options("apple"))
             # A HEIC goes as it is: macOS decodes it, as `idt describe` sends it (#532).
             image_bytes, mime_type = load_for_api(Path(image_path),
-                                                  keep_heic=core.accepts_heic is True)
+                                                  keep_heic=getattr(core, "accepts_heic", False) is True)
             result = core.describe(image_bytes, mime_type, prompt)
         except AppleFMError as exc:
             message = str(exc)
