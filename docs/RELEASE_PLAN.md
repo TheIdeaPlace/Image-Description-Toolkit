@@ -171,7 +171,17 @@ instead of it.
 Planned order. Each is one focused session plus Claude's VM validation, and touches two or
 three areas.
 
-### 4.9.2: the command line tells the truth (bug fixes only)
+### 4.9.2: what the on-device models are sent (built 12/9/2026, not yet published)
+
+Added and approved 12/10/2026. 4.9.2 was built from main at `0357a1d` with only these:
+
+- #530: ImageDescriber sends Windows AI and Apple the original picture, not a 2048-pixel JPEG.
+- #532, Mac half: Apple gets a HEIC as it is when it's stored upright. Turned HEICs and rotation-tagged JPEGs are turned upright, because fm ignores rotation.
+- Apple's 10 MB cap, upright TIFFs, and a plain message when Apple can't read a picture.
+
+The CLI fixes below move to 4.9.3 unchanged.
+
+### 4.9.3: the command line tells the truth (bug fixes only)
 
 **Theme:** CLI output, exit status and messages match what happened.
 
@@ -208,12 +218,13 @@ right after re-extracting or moving it.
 | #465 follow-up: `strip_markdown()` in the Viewer, the description list labels and TXT exports | S | Only if decision 3 says yes |
 | #474 near-empty Ollama answer saved as success; leading newline | S | `ollama.py:551-583`. Part of "clean text". |
 | #5 frames described out of time order | S | `workspace.items()` sorts as text (`workspace.py:771`), so `_10.00s` comes before `_5.00s`; also `gui_bridge.py:470` |
+| #534 step 1: one function prepares and describes a picture, and one queue order, for the CLI and ImageDescriber | S | Added and approved 12/10/2026. ImageDescriber's worker stops converting and resizing on its own (the cause of #530 and #529), and both tools describe in the same order. #5 becomes part of the shared order function. |
 | #373 a moved `.idtw` re-adds its frames | M | Match frames relative to `derived/` (`workspace.py:633-682`) |
 | #460 re-extracting with other options adds frames | M | Shares the re-registration fix with #373 |
 
 **Why here:** #373 and #460 are one change to frame registration. #5 sits on the same
-path. Text cleanup is user-visible in the two lists, so it needs one listening pass, and
-pairing it with a pipeline release keeps the GUI areas to two.
+path, and so does #534 step 1. Text cleanup is user-visible in the two lists, so it needs
+one listening pass, and pairing it with a pipeline release keeps the GUI areas to two.
 
 ### 4.11: provider answers you can trust
 
@@ -257,6 +268,25 @@ Download and the View menu. None blocks anything earlier.
 
 **If time is short before 5.0,** fold 4.12 into a 5.0.1 instead.
 
+### 4.13: one describe pipeline (#534 step 2)
+
+Added and approved 12/10/2026.
+
+**Theme:** ImageDescriber describes through the same `WorkspacePipeline` as `idt describe`, so a fix to how pictures are found, ordered, prepared, retried or halted reaches both tools at once.
+
+**Areas:** describe pipeline, ImageDescriber batch and progress window, video.
+
+| Step | Size | Note |
+|---|---|---|
+| Pipeline gains what only the GUI does | M | Frames joining the queue while videos extract (#344), pause/resume/stop, per-item events, cost meter hooks (#507) |
+| A wx marshaller for `WorkspaceEvent`s | S–M | Like `shared/chat_worker_wx.py` |
+| Switch Process All, Describe Undescribed, single image, follow-up and auto-rename | M | One PR per entry point |
+| Delete `BatchProcessingWorker`, `VideoProcessingWorker`, `HEICConversionWorker` | S | Settles #79 |
+
+**Why here:** after 4.10's shared per-picture step (#534 step 1), so the pipeline already prepares pictures the same way for both tools. It goes before 5.0's installer work, so that release doesn't carry a batch rewrite too. Batch progress and announcements are where accessibility fixes have landed (#409, #438), so every PR needs a full VM pass with JAWS and NVDA. Expect three to four PRs, not one session.
+
+**Step 3** of #534, ImageDescriber working on the bundle with no in-memory copy, is 5.x.
+
 **Realism note:** that's 4.9.1 through 4.12 (five releases) plus 5.0 in about six weeks. At
 one release a week that's possible for 4.9.x and 4.10. It's tight if each needs a VM pass
 and Kelly's listening. If 5.0 must land by 12/31, drop 4.12 into 5.0.x and keep 5.0 small
@@ -278,7 +308,7 @@ below is big or needs design, and can be 5.x.
 | **#398** Codex provider | New provider, about the size of claude-code (~1,800 lines / 31 files for #325). Open questions on plan limits, sign-in expiry mid-batch and OpenAI's terms. 5.x, after 5.0. |
 | **#469** custom prompts shared between CLI and GUI | Design: one prompt store for `~/.idt/config.json` and ImageDescriber's settings, and which wins. Changes where user prompts live. 5.0 if it falls out of the config moves, otherwise 5.x. |
 | **#202** retire the legacy `.idt` Project reader and the old `Pipeline` | Drops read support for pre-4.5 projects. A format change, so it fits a major version. M. |
-| **#79** one video extraction implementation | Three copies remain (`imagedescriber_wx.py:1230/1283`, `workers_wx.py:1791-1962`, `idt_core/video.py`). Refactor, M–L. Wants the 4.10 frame fixes first. |
+| **#79** one video extraction implementation | Three copies remain (`imagedescriber_wx.py:1230/1283`, `workers_wx.py:1791-1962`, `idt_core/video.py`). Refactor, M–L. Wants the 4.10 frame fixes first. Done in 4.13 (#534 step 2) instead. |
 | **#226** keep or drop the bundled MLX provider | Product call: must "DMG only, no other install" on-device stay true? Plus a benchmark. Decides #125 and #102's future. |
 | **#270** web search for Claude chat (server-side) | M: `pause_turn`, result-block shapes, citations, cost notice. OpenAI deliberately left out. 5.x. |
 | **#268** IDT Chat follow-ups | Several M items (settings dialog, rename, search, context gauge, BMP/TIFF, PDF for Ollama). 5.x. |
