@@ -846,8 +846,44 @@ class ProcessingOptionsDialog(wx.Dialog):
         # When None, no Apply button is shown.
         self._on_apply = on_apply
         self.init_ui()
-        self.SetSize((600, 400))
+        self._size_to_content()
         self.Centre()
+
+    @staticmethod
+    def _scrolled_page(parent):
+        """A tab page that scrolls when the window is shorter than its content. wx scrolls a
+        control into view when it receives focus, so Tab never moves focus out of sight."""
+        page = wx.ScrolledWindow(parent, style=wx.TAB_TRAVERSAL | wx.VSCROLL)
+        page.SetScrollRate(0, 20)
+        return page
+
+    def _size_to_content(self):
+        """Size the dialog to its tallest tab, at least 600 by 400, and no bigger than the
+        screen it opens on; on a screen too short for the content, each tab scrolls.
+
+        A fixed 600 by 400 cut off the AI Model tab's Prompt style list and custom prompt box
+        (on CI the content needed 675 by 635): Tab still reached them, but they were drawn
+        below the window's edge, so a keyboard user saw focus disappear (4.9.2 acceptance
+        testing)."""
+        pages = [self.notebook.GetPage(i) for i in range(self.notebook.GetPageCount())]
+        # A scrolled page's best size is small; make Fit measure each page's full content.
+        for page in pages:
+            page.SetMinSize(page.GetSizer().CalcMin())
+        self.Fit()
+        width, height = self.GetSize()
+        width, height = max(width, 600), max(height, 400)
+        # Then let the pages shrink and scroll if the screen is shorter than that.
+        for page in pages:
+            page.SetMinSize(wx.DefaultSize)
+        # The screen the dialog will appear on: its parent's, not wherever it was created.
+        anchor = self.GetParent() or self
+        index = wx.Display.GetFromWindow(anchor)
+        area = wx.Display(index if index != wx.NOT_FOUND else 0).GetClientArea()
+        self.SetMinSize((min(600, area.width), min(400, area.height)))
+        self.SetSize((min(width, area.width), min(height, area.height)))
+        self.Layout()
+        for page in pages:
+            page.FitInside()
     
     def init_ui(self):
         """Initialize the dialog UI"""
@@ -899,7 +935,7 @@ class ProcessingOptionsDialog(wx.Dialog):
     
     def create_general_panel(self, parent):
         """Create general options panel"""
-        panel = wx.Panel(parent)
+        panel = self._scrolled_page(parent)
         sizer = wx.BoxSizer(wx.VERTICAL)
         
         # Batch processing
@@ -1011,7 +1047,7 @@ class ProcessingOptionsDialog(wx.Dialog):
 
     def create_ai_panel(self, parent):
         """Create AI model options panel"""
-        panel = wx.Panel(parent)
+        panel = self._scrolled_page(parent)
         sizer = wx.BoxSizer(wx.VERTICAL)
         
         # Provider selection

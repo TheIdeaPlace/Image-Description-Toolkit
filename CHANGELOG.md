@@ -14,6 +14,14 @@
 - `fm serve` applies neither a HEIF `irot`/`imir` nor a JPEG's EXIF Orientation: a four-colour test picture read the same with and without the tag. About a third of iPhone HEICs are stored turned (irot 270 or 180), so those are still converted, upright. And a JPEG or PNG tagged with a rotation is now turned upright before it goes to Apple; before, Apple described such photos on their side, in every version.
 - `BaseProvider.accepts_heic` marks a provider that takes HEIC; only Apple sets it. The workspace still keeps its converted JPEG copy for reports and the viewer. Windows AI still converts: its half of #532 needs the helper to check for the HEVC codec.
 
+**Fixes from 4.9.2 acceptance testing (#538)**
+- Processing Options sizes itself to its tallest tab (at least 600 by 400, no bigger than the screen it opens on), and each tab scrolls when the screen is too short. At a fixed 600 by 400, the AI Model tab's Prompt style list and custom prompt box were drawn below the window's edge, so Tab moved focus out of sight.
+- The Save Workspace Bundle message names the folder the next window opens on. It said the bundle would be created next to your images, which it never is.
+- Help, About lists every provider.
+- `install_windows_ai.ps1` exits 2 when the PC can't use Windows AI (no NPU, or Windows older than 11 24H2). The installer logs that as "this PC can't use it", where it used to log "Windows AI set up".
+
+**Dependencies (#525):** pillow-heif 1.9.0, openai 3.60.0, anthropic 2.14.0.
+
 ## [4.9.1] - 2026-11-27
 
 ### 🐛 Bug Fixes

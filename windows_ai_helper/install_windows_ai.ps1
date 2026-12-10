@@ -7,8 +7,9 @@ On a PC with an NPU, installs IDT's Windows AI helper package for the current us
 the Windows App Runtime 1.8 it depends on if this PC doesn't have it (downloaded from Microsoft,
 about 100 MB). Run as the person who will use IDT: packages are installed per user.
 
-Writes what it did to the log, and exits 0 when Windows AI is set up or this PC can't use it
-(Windows older than 11 24H2, or no NPU), 1 when setting it up failed. IDT works without it.
+Writes what it did to the log, and exits 0 when Windows AI is set up (or, with -Remove, removed),
+2 when this PC can't use it (Windows older than 11 24H2, or no NPU), and 1 when setting it up
+failed. IDT works without it.
 
 .PARAMETER Package
 The helper's .msix for this PC's architecture.
@@ -69,14 +70,14 @@ try {
     $build = [Environment]::OSVersion.Version.Build
     if ($build -lt 26100) {
         Say "Windows build $build. Windows AI needs Windows 11 24H2 (build 26100) or later; not set up."
-        exit 0
+        exit 2
     }
     # Windows' model runs only on a Copilot+ PC's NPU, which Windows lists as a compute
     # accelerator. Without one, setting up would download the runtime for nothing.
     $npu = @(Get-PnpDevice -Class ComputeAccelerator -PresentOnly -ErrorAction SilentlyContinue)
     if ($npu.Count -eq 0 -and -not $Force) {
         Say 'No NPU found. Windows AI needs a Copilot+ PC; not set up. (-Force sets it up anyway.)'
-        exit 0
+        exit 2
     }
     Say $(if ($npu.Count) { "NPU: $($npu[0].FriendlyName)." } else { 'No NPU found; setting up anyway (-Force).' })
     if (-not $Package -or -not (Test-Path -LiteralPath $Package)) { throw "The helper package isn't at '$Package'." }
