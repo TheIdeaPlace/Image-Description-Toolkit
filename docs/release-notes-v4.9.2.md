@@ -73,6 +73,23 @@ sending them, in ImageDescriber and on the command line.
   now turned upright before it's sent to any provider. It used to reach the model on its
   side.
 
+### Other fixes
+
+- **Processing Options shows everything on screen.** The window was a fixed size, so on the
+  AI Model tab the Prompt style list and the custom prompt box sat below its edge. Pressing
+  Tab still reached them, but you couldn't see where focus had gone. The window now sizes
+  itself to fit.
+- **The Save Workspace Bundle message says where the bundle goes.** It used to say the
+  bundle would be created next to your images. It's saved in the folder you choose next,
+  which starts in your workspace folder (Documents\idt unless you've changed it), and the
+  message now names that folder.
+- **Help, About lists every provider:** Ollama, OpenAI, Claude, Claude Code, Apple
+  Intelligence, Windows AI and MLX.
+- **The installer's log is accurate about Windows AI.** On a PC that can't use Windows AI,
+  it used to log "Windows AI set up" anyway. It now logs that the PC can't use it.
+- **Updated libraries:** pillow-heif 1.9.0, which IDT uses to read HEIC photos, the OpenAI
+  library 3.60.0, and the Anthropic library 2.14.0.
+
 ## What changed in 4.9.1
 
 ### The end of a batch is announced
