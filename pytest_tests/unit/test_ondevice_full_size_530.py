@@ -47,7 +47,10 @@ def temp_dir(tmp_path, monkeypatch):
     return d
 
 
-class _Recorder(ai_providers.AIProvider):
+class _Recorder:
+    """Stands in for a provider. Not an AIProvider subclass: test_provider_contract requires
+    a fault-injection driver for every real subclass, and the worker only duck-types it."""
+
     def __init__(self, own):
         self.prepares_own_images = own
         self.seen = []
