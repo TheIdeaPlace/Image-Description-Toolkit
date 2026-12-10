@@ -148,7 +148,7 @@ procedure SetUpWindowsAI;
 var
   ResultCode: Integer;
   Dir, Params, LogFile, Caption: String;
-  Done: Boolean;
+  Started, Done: Boolean;
 begin
   Dir := ExpandConstant('{app}\windows_ai');
   LogFile := ExpandConstant('{%TEMP}\idt_windows_ai_setup.log');
@@ -158,16 +158,19 @@ begin
   Caption := WizardForm.StatusLabel.Caption;
   WizardForm.StatusLabel.Caption := 'Setting up Windows AI. This can take a few minutes.';
   Log('Setting up Windows AI: ' + PowerShellExe + ' ' + Params);
+  { Started, kept apart from the exit code: when PowerShell can't be started, ResultCode is
+    a Windows error code, and ERROR_FILE_NOT_FOUND is also 2. }
+  Started := False;
   try
-    Done := ExecAsOriginalUser(PowerShellExe, Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
+    Started := ExecAsOriginalUser(PowerShellExe, Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   except
-    Done := False;
     Log('Windows AI setup could not start: ' + GetExceptionMessage);
   end;
+  Done := Started and (ResultCode = 0);
   WizardForm.StatusLabel.Caption := Caption;
   if Done then
     Log('Windows AI set up')
-  else if ResultCode = 2 then
+  else if Started and (ResultCode = 2) then
     { The script's "this PC can't use it": Windows older than 11 24H2, or no NPU. Not a
       failure, so no message; the log says which. }
     Log('Windows AI not set up: this PC can''t use it. The reason is in ' + LogFile)

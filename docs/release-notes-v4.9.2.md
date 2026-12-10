@@ -78,11 +78,12 @@ sending them, in ImageDescriber and on the command line.
 - **Processing Options shows everything on screen.** The window was a fixed size, so on the
   AI Model tab the Prompt style list and the custom prompt box sat below its edge. Pressing
   Tab still reached them, but you couldn't see where focus had gone. The window now sizes
-  itself to fit.
+  itself to fit. On a screen too small for it, each tab scrolls, and moving to a control
+  brings it into view.
 - **The Save Workspace Bundle message says where the bundle goes.** It used to say the
   bundle would be created next to your images. It's saved in the folder you choose next,
-  which starts in your workspace folder (Documents\idt unless you've changed it), and the
-  message now names that folder.
+  which starts in your workspace folder (the idt folder in Documents, unless you've changed
+  it), and the message now names that folder.
 - **Help, About lists every provider:** Ollama, OpenAI, Claude, Claude Code, Apple
   Intelligence, Windows AI and MLX.
 - **The installer's log is accurate about Windows AI.** On a PC that can't use Windows AI,

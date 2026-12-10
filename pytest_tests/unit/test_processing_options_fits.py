@@ -42,9 +42,10 @@ def wx_app():
 
 @pytest.fixture(params=[1.0, 1.25], ids=["normal text", "text at 125%"])
 def dialog(wx_app, request):
-    """The dialog, built at normal text size and at 125%. A larger font makes every control
-    bigger the way display scaling does. On CI the old fixed 600 by 400 failed at both: the
-    content needed 675 by 635."""
+    """The dialog, built at normal text size and at 125%, and shown. A larger font makes text
+    bigger the way display scaling does (fixed pixel minimums don't grow, so it understates
+    scaling a little). On the Windows CI runner the old fixed 600 by 400 failed at normal
+    text: the content needed 675 by 635."""
     import dialogs_wx
 
     scale = request.param
@@ -60,22 +61,51 @@ def dialog(wx_app, request):
     frame = wx.Frame(None)
     dlg = Scaled({"default_provider": "ollama"}, cached_ollama_models=["moondream:latest"],
                  parent=frame)
+    dlg.Show()
+    wx.Yield()
     yield dlg
     dlg.Destroy()
     frame.Destroy()
 
 
-def test_the_window_is_at_least_as_big_as_its_content_needs(dialog):
-    """Every tab's controls fit: the window's client area holds the size its sizer needs,
-    unless the screen itself is too small. (Checking each control's position isn't reliable
-    in a window that was never shown: it passed on the old fixed size.)"""
-    needed = dialog.GetSizer().CalcMin()
-    client = dialog.GetClientSize()
-    area = wx.Display(max(wx.Display.GetFromWindow(dialog), 0)).GetClientArea()
-    if needed.height < area.height - 80 and needed.width < area.width - 40:
-        assert client.width >= needed.width and client.height >= needed.height, (
-            f"content needs {needed.width}x{needed.height}, window client is "
-            f"{client.width}x{client.height}")
+def _area(dialog):
+    return wx.Display(max(wx.Display.GetFromWindow(dialog), 0)).GetClientArea()
+
+
+def _pages(dialog):
+    return [dialog.notebook.GetPage(i) for i in range(dialog.notebook.GetPageCount())]
+
+
+def test_each_tab_shows_all_its_controls_when_the_screen_has_room(dialog):
+    """Each tab's visible area holds everything its sizer lays out. When the screen is too
+    small for that, the dialog is clamped and the tabs scroll instead; the next test covers
+    that, and this one says it skipped rather than passing without checking."""
+    width, height = dialog.GetSize()
+    area = _area(dialog)
+    if width >= area.width or height >= area.height:
+        pytest.skip(f"dialog clamped to the {area.width}x{area.height} screen; see the scroll test")
+    for page in _pages(dialog):
+        needed = page.GetSizer().CalcMin()
+        visible = page.GetClientSize()
+        assert visible.width >= needed.width and visible.height >= needed.height, (
+            f"{page.__class__.__name__} needs {needed.width}x{needed.height}, shows "
+            f"{visible.width}x{visible.height}")
+
+
+def test_a_window_too_short_for_its_content_scrolls_instead_of_cutting_off(dialog):
+    """On a short screen (a laptop at large scaling) the window is clamped; every tab must
+    then scroll to its whole content rather than hide its last controls."""
+    dialog.SetMinSize(wx.DefaultSize)
+    dialog.SetSize((600, 300))
+    dialog.Layout()
+    wx.Yield()
+    for page in _pages(dialog):
+        page.FitInside()
+        needed = page.GetSizer().CalcMin()
+        virtual = page.GetVirtualSize()
+        assert virtual.height >= needed.height, (
+            f"{page.__class__.__name__} can scroll to {virtual.height}, content needs {needed.height}")
+        assert page.GetScrollPixelsPerUnit()[1] > 0, "the tab doesn't scroll vertically"
 
 
 def test_never_smaller_than_600_by_400_or_bigger_than_the_screen(dialog):

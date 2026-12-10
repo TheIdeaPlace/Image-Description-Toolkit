@@ -15,7 +15,7 @@
 - `BaseProvider.accepts_heic` marks a provider that takes HEIC; only Apple sets it. The workspace still keeps its converted JPEG copy for reports and the viewer. Windows AI still converts: its half of #532 needs the helper to check for the HEVC codec.
 
 **Fixes from 4.9.2 acceptance testing (#538)**
-- Processing Options sizes itself to its tallest tab (at least 600 by 400, no bigger than the screen). At a fixed 600 by 400, the AI Model tab's Prompt style list and custom prompt box were drawn below the window's edge, so Tab moved focus out of sight.
+- Processing Options sizes itself to its tallest tab (at least 600 by 400, no bigger than the screen it opens on), and each tab scrolls when the screen is too short. At a fixed 600 by 400, the AI Model tab's Prompt style list and custom prompt box were drawn below the window's edge, so Tab moved focus out of sight.
 - The Save Workspace Bundle message names the folder the next window opens on. It said the bundle would be created next to your images, which it never is.
 - Help, About lists every provider.
 - `install_windows_ai.ps1` exits 2 when the PC can't use Windows AI (no NPU, or Windows older than 11 24H2). The installer logs that as "this PC can't use it", where it used to log "Windows AI set up".

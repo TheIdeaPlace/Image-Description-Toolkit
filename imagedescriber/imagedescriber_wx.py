@@ -5985,7 +5985,8 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
                                   proposed_name: str = None) -> bool:
         """Prompt user for a .idtw bundle location and save the workspace there.
 
-        Defaults to placing the bundle next to the source folder.
+        The folder picker opens on the workspace root (get_default_workspaces_root(),
+        ~/Documents/idt unless configured), never next to the source folder.
         Returns True if saved successfully, False if the user cancelled or it failed.
 
         Args:
