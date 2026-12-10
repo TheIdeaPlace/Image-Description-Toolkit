@@ -27,12 +27,22 @@ all 8 at full size
 ([#530](https://github.com/TheIdeaPlace/Image-Description-Toolkit/issues/530)).
 
 - With Windows AI or Apple Intelligence, ImageDescriber now sends the photo the way the
-  command line does: a HEIC is converted to a full-size JPEG, and anything larger than
-  Windows AI takes is scaled down only as far as it needs.
+  command line does: a HEIC is converted to a full-size JPEG. A picture is made smaller
+  only when it's too big to send: over 4 MB for Windows AI, over 10 MB for Apple, and then
+  to 4,096 pixels on its longer side.
 - No temporary copy of the photo is written for these two providers.
 - Every other provider works as before.
 
 Windows' content filter still declines some pictures at any size. See Known limitations.
+
+### Two smaller fixes to how pictures are sent
+
+- **Apple Intelligence:** a picture over 10 MB is scaled down before it's sent, in
+  ImageDescriber and on the command line. Apple's model server drops a request that's too
+  large, and IDT then reported "Try fewer or smaller images" for a single picture.
+- **TIFFs with a rotation set:** a scanned or camera TIFF whose EXIF says to rotate it is
+  now turned upright before it's sent to any provider. It used to reach the model on its
+  side.
 
 ## What changed in 4.9.1
 
