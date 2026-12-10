@@ -40,14 +40,26 @@ def wx_app():
     app.Destroy()
 
 
-@pytest.fixture
-def dialog(wx_app):
+@pytest.fixture(params=[1.0, 1.75], ids=["normal text", "text at 175%"])
+def dialog(wx_app, request):
+    """The dialog, built at normal text size and at 175%. A runner's display is usually at
+    100% scaling, where the old fixed 600 by 400 happened to fit; on a PC at 150% or more it
+    cut controls off. A larger font makes every control bigger the same way scaling does."""
     import dialogs_wx
 
+    scale = request.param
+
+    class Scaled(dialogs_wx.ProcessingOptionsDialog):
+        def init_ui(self):
+            if scale != 1.0:
+                font = self.GetFont()
+                font.SetFractionalPointSize(font.GetFractionalPointSize() * scale)
+                self.SetFont(font)
+            super().init_ui()
+
     frame = wx.Frame(None)
-    dlg = dialogs_wx.ProcessingOptionsDialog({"default_provider": "ollama"},
-                                             cached_ollama_models=["moondream:latest"],
-                                             parent=frame)
+    dlg = Scaled({"default_provider": "ollama"}, cached_ollama_models=["moondream:latest"],
+                 parent=frame)
     yield dlg
     dlg.Destroy()
     frame.Destroy()
@@ -75,6 +87,17 @@ def test_every_focusable_control_on_each_tab_is_inside_the_dialog(dialog, page):
         if not (client.Contains(top_left) and client.Contains(bottom_right)):
             outside.append(f"{control.GetName()} {control.__class__.__name__} at {top_left}..{bottom_right}")
     assert not outside, f"drawn outside the {client.width}x{client.height} dialog: {outside}"
+
+
+def test_the_window_is_at_least_as_big_as_its_content_needs(dialog):
+    """Unless the screen itself is too small."""
+    needed = dialog.GetSizer().CalcMin()
+    client = dialog.GetClientSize()
+    area = wx.Display(max(wx.Display.GetFromWindow(dialog), 0)).GetClientArea()
+    if needed.height < area.height - 80 and needed.width < area.width - 40:
+        assert client.width >= needed.width and client.height >= needed.height, (
+            f"content needs {needed.width}x{needed.height}, window client is "
+            f"{client.width}x{client.height}")
 
 
 def test_never_smaller_than_600_by_400_or_bigger_than_the_screen(dialog):
