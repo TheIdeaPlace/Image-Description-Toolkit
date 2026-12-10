@@ -173,7 +173,7 @@ three areas.
 
 ### 4.9.2: what the on-device models are sent (built 12/9/2026, not yet published)
 
-Added 12/10/2026, pending approval. 4.9.2 was built from main at `0357a1d` with only these:
+Added and approved 12/10/2026. 4.9.2 was built from main at `0357a1d` with only these:
 
 - #530: ImageDescriber sends Windows AI and Apple the original picture, not a 2048-pixel JPEG.
 - #532, Mac half: Apple gets a HEIC as it is when it's stored upright. Turned HEICs and rotation-tagged JPEGs are turned upright, because fm ignores rotation.
@@ -218,7 +218,7 @@ right after re-extracting or moving it.
 | #465 follow-up: `strip_markdown()` in the Viewer, the description list labels and TXT exports | S | Only if decision 3 says yes |
 | #474 near-empty Ollama answer saved as success; leading newline | S | `ollama.py:551-583`. Part of "clean text". |
 | #5 frames described out of time order | S | `workspace.items()` sorts as text (`workspace.py:771`), so `_10.00s` comes before `_5.00s`; also `gui_bridge.py:470` |
-| #534 step 1: one function prepares and describes a picture, and one queue order, for the CLI and ImageDescriber | S | Added 12/10/2026, pending approval. ImageDescriber's worker stops converting and resizing on its own (the cause of #530 and #529), and both tools describe in the same order. #5 becomes part of the shared order function. |
+| #534 step 1: one function prepares and describes a picture, and one queue order, for the CLI and ImageDescriber | S | Added and approved 12/10/2026. ImageDescriber's worker stops converting and resizing on its own (the cause of #530 and #529), and both tools describe in the same order. #5 becomes part of the shared order function. |
 | #373 a moved `.idtw` re-adds its frames | M | Match frames relative to `derived/` (`workspace.py:633-682`) |
 | #460 re-extracting with other options adds frames | M | Shares the re-registration fix with #373 |
 
@@ -270,7 +270,7 @@ Download and the View menu. None blocks anything earlier.
 
 ### 4.13: one describe pipeline (#534 step 2)
 
-Added 12/10/2026, pending approval.
+Added and approved 12/10/2026.
 
 **Theme:** ImageDescriber describes through the same `WorkspacePipeline` as `idt describe`, so a fix to how pictures are found, ordered, prepared, retried or halted reaches both tools at once.
 
@@ -308,7 +308,7 @@ below is big or needs design, and can be 5.x.
 | **#398** Codex provider | New provider, about the size of claude-code (~1,800 lines / 31 files for #325). Open questions on plan limits, sign-in expiry mid-batch and OpenAI's terms. 5.x, after 5.0. |
 | **#469** custom prompts shared between CLI and GUI | Design: one prompt store for `~/.idt/config.json` and ImageDescriber's settings, and which wins. Changes where user prompts live. 5.0 if it falls out of the config moves, otherwise 5.x. |
 | **#202** retire the legacy `.idt` Project reader and the old `Pipeline` | Drops read support for pre-4.5 projects. A format change, so it fits a major version. M. |
-| **#79** one video extraction implementation | Three copies remain (`imagedescriber_wx.py:1230/1283`, `workers_wx.py:1791-1962`, `idt_core/video.py`). Refactor, M–L. Wants the 4.10 frame fixes first. If 4.13 (#534 step 2) is approved, #79 is done there instead. |
+| **#79** one video extraction implementation | Three copies remain (`imagedescriber_wx.py:1230/1283`, `workers_wx.py:1791-1962`, `idt_core/video.py`). Refactor, M–L. Wants the 4.10 frame fixes first. Done in 4.13 (#534 step 2) instead. |
 | **#226** keep or drop the bundled MLX provider | Product call: must "DMG only, no other install" on-device stay true? Plus a benchmark. Decides #125 and #102's future. |
 | **#270** web search for Claude chat (server-side) | M: `pause_turn`, result-block shapes, citations, cost notice. OpenAI deliberately left out. 5.x. |
 | **#268** IDT Chat follow-ups | Several M items (settings dialog, rename, search, context gauge, BMP/TIFF, PDF for Ollama). 5.x. |
