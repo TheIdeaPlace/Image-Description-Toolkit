@@ -103,6 +103,62 @@ def test_on_device_provider_gets_a_large_jpeg_unresized(monkeypatch, tmp_path, t
     assert list(temp_dir.iterdir()) == []
 
 
+def test_other_providers_still_get_a_large_jpeg_cut_down(monkeypatch, tmp_path, temp_dir):
+    """The 3.75 MB cap for cloud uploads still applies to every other provider, and its
+    temp file is removed afterwards."""
+    big = tmp_path / "big.jpg"
+    Image.effect_noise((4000, 3000), 100).convert("RGB").save(big, quality=100)
+    assert big.stat().st_size > 3.75 * 1024 * 1024
+    provider = _Recorder(own=False)
+    sizes = []
+    real = provider.describe_image
+
+    def describe(image_path, prompt, model):
+        sizes.append(Path(image_path).stat().st_size)
+        return real(image_path, prompt, model)
+    provider.describe_image = describe
+
+    path, suffix, _ = _run(monkeypatch, provider, big)
+    assert suffix == ".jpg" and path.parent == temp_dir
+    assert sizes[-1] <= 3.75 * 1024 * 1024
+    assert not path.exists(), "the resized temp file is deleted after the call"
+
+
+def test_apple_scales_only_a_picture_over_its_cap():
+    """fm serve drops a request that's too large; a picture under the cap goes as it is."""
+    import io
+    import idt_core.providers.apple as apple
+
+    small = io.BytesIO()
+    Image.new("RGB", (5000, 4000), "white").save(small, format="JPEG")
+    data, mime = apple._as_supported_image(small.getvalue(), "image/jpeg")
+    assert data == small.getvalue() and mime == "image/jpeg"
+
+    big = io.BytesIO()
+    Image.effect_noise((6000, 4500), 100).convert("RGB").save(big, format="PNG")
+    assert big.tell() > apple.MAX_IMAGE_BYTES
+    data, mime = apple._as_supported_image(big.getvalue(), "image/png")
+    assert mime == "image/jpeg" and len(data) <= apple.MAX_IMAGE_BYTES
+    with Image.open(io.BytesIO(data)) as im:
+        assert max(im.size) <= apple.FIT_LONG_EDGE
+
+
+def test_a_rotated_tiff_reaches_the_model_upright(tmp_path):
+    """load_for_api saves a TIFF as a JPEG without EXIF, so it turns it upright first."""
+    from idt_core.converter import load_for_api
+    import io
+
+    tiff = tmp_path / "scan.tif"
+    img = Image.new("RGB", (400, 200), "white")
+    exif = img.getexif()
+    exif[0x0112] = 6  # Orientation: rotate 90 degrees clockwise to display
+    img.save(tiff, format="TIFF", exif=exif)
+    data, mime = load_for_api(tiff)
+    with Image.open(io.BytesIO(data)) as im:
+        assert mime == "image/jpeg"
+        assert im.size == (200, 400)
+
+
 def test_only_the_on_device_providers_prepare_their_own_images():
     own = {name for name, cls in vars(ai_providers).items()
            if isinstance(cls, type) and issubclass(cls, ai_providers.AIProvider)

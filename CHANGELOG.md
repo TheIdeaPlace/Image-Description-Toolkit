@@ -3,9 +3,11 @@
 ### 🐛 Bug Fixes
 
 **Windows AI and Apple Intelligence see your photos at full size in ImageDescriber (#530)**
-- ImageDescriber shrank every HEIC to a 2048-pixel JPEG at quality 85, and cut any picture over 3.75 MB down to size, before any provider saw it. Those limits are for the online services. Windows AI and Apple Intelligence now get the photo the way `idt describe` sends it: a HEIC becomes a full-size JPEG, and Windows AI scales a picture down only past what it takes (4 MB, 4,096 pixels on a side).
+- ImageDescriber shrank every HEIC to a 2048-pixel JPEG at quality 85, and cut any picture over 3.75 MB down to size, before any provider saw it. Those limits are for the online services. Windows AI and Apple Intelligence now get the photo the way `idt describe` sends it: a HEIC becomes a full-size JPEG, and a picture is scaled down only when it's too big to send: over 4 MB for Windows AI, over 10 MB for Apple, to 4,096 pixels on its longer side.
 - The difference changed results: in a 1,804-item batch, Windows' content filter declined 8 photos as 2048-pixel copies and described all 8 at full size.
 - No temporary JPEG is written for these two providers. Every other provider is unchanged.
+- Apple Intelligence, in ImageDescriber and on the command line: a picture over 10 MB is scaled down before it's sent, since Apple's model server drops a request that's too large.
+- A TIFF with a rotation in its EXIF is turned upright before it's sent to any provider, on the command line and in ImageDescriber. It used to reach the model on its side.
 
 ## [4.9.1] - 2026-11-27
 

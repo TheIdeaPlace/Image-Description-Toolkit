@@ -2043,7 +2043,8 @@ class AppleProvider(AIProvider):
     account: images never leave the Mac.
     """
 
-    # load_for_api decodes a HEIC at full size; Apple's server resizes internally.
+    # load_for_api decodes a HEIC at full size; the core provider scales only a picture over
+    # 10 MB, and Apple's server resizes internally.
     prepares_own_images = True
 
     def __init__(self):
@@ -2150,8 +2151,8 @@ class WindowsAIProvider(AIProvider):
     passed here is ignored, and the workers record it as "none".
     """
 
-    # load_for_api decodes a HEIC at full size, and the core provider scales a picture down
-    # only past what the helper takes (4 MB, 4096 pixels on a side).
+    # load_for_api decodes a HEIC at full size. The core provider scales a picture over 4 MB
+    # down to 4096 pixels on its longer side; the helper scales anything else to 4096 itself.
     prepares_own_images = True
 
     def __init__(self):

@@ -69,8 +69,10 @@ def _heic_to_jpeg_bytes(path: Path) -> tuple[bytes, str]:
 
 
 def _pil_to_jpeg_bytes(path: Path) -> tuple[bytes, str]:
-    from PIL import Image
-    img = Image.open(path).convert("RGB")
+    from PIL import Image, ImageOps
+    # The JPEG is saved without EXIF, so a TIFF from a camera or scanner is turned upright
+    # first, or it would reach the model on its side.
+    img = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
     return _pil_image_to_jpeg_bytes(img)
 
 

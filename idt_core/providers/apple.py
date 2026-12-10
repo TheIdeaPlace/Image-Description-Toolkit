@@ -782,8 +782,18 @@ def usage_tokens(data: dict) -> Tuple[int, int]:
 #: catches GIF and WebP.
 SUPPORTED_IMAGE_MIMES = ("image/jpeg", "image/png")
 
+#: fm serve drops the connection on a request that's too large: two photos of 8.5 and 14 MB
+#: together failed where one went through. The exact limit isn't known, so a picture over
+#: this is scaled to FIT_LONG_EDGE first. The server resizes internally anyway, so nothing
+#: it would have used is lost (#530 review).
+MAX_IMAGE_BYTES = 10_000_000
+FIT_LONG_EDGE = 4096
+
 
 def _as_supported_image(image_bytes: bytes, mime_type: str) -> Tuple[bytes, str]:
+    from idt_core.converter import fit_image
+
+    image_bytes, mime_type = fit_image(image_bytes, mime_type, MAX_IMAGE_BYTES, FIT_LONG_EDGE)
     if mime_type in SUPPORTED_IMAGE_MIMES:
         return image_bytes, mime_type
     import io
@@ -801,9 +811,9 @@ def _as_supported_image(image_bytes: bytes, mime_type: str) -> Tuple[bytes, str]
 def image_part(image_bytes: bytes, mime_type: str) -> dict:
     """An ``image_url`` content part.
 
-    No downscaling: the server resizes internally, and a 9000×6750 JPEG reported
-    the same prompt-token count as a 640×480 one. This is the one place the
-    Apple path is simpler than the cloud providers, which all need a size guard.
+    Downscaled only past MAX_IMAGE_BYTES: the server resizes internally, and a
+    9000×6750 JPEG reported the same prompt-token count as a 640×480 one. The cap
+    only keeps the request small enough for fm serve to accept.
     """
     image_bytes, mime_type = _as_supported_image(image_bytes, mime_type)
     payload = base64.standard_b64encode(image_bytes).decode("ascii")
