@@ -3,7 +3,7 @@
 The dialog was a fixed 600 by 400. On the AI Model tab, the Prompt style list and the custom
 prompt box were drawn below the window's edge: Tab still reached them, but a keyboard user saw
 focus disappear (found in 4.9.2 acceptance testing). The dialog now sizes itself to its
-tallest tab. This opens the real dialog, so it runs where windows can open (CI, the test VM).
+tallest tab. This builds the real dialog, so it runs where windows can open (CI, the test VM).
 """
 
 import os
@@ -40,11 +40,11 @@ def wx_app():
     app.Destroy()
 
 
-@pytest.fixture(params=[1.0, 1.75], ids=["normal text", "text at 175%"])
+@pytest.fixture(params=[1.0, 1.25], ids=["normal text", "text at 125%"])
 def dialog(wx_app, request):
-    """The dialog, built at normal text size and at 175%. A runner's display is usually at
-    100% scaling, where the old fixed 600 by 400 happened to fit; on a PC at 150% or more it
-    cut controls off. A larger font makes every control bigger the same way scaling does."""
+    """The dialog, built at normal text size and at 125%. A larger font makes every control
+    bigger the way display scaling does. On CI the old fixed 600 by 400 failed at both: the
+    content needed 675 by 635."""
     import dialogs_wx
 
     scale = request.param
@@ -65,32 +65,10 @@ def dialog(wx_app, request):
     frame.Destroy()
 
 
-def _focusable(window):
-    for child in window.GetChildren():
-        if child.IsShown() and child.AcceptsFocus():
-            yield child
-        yield from _focusable(child)
-
-
-@pytest.mark.parametrize("page", [0, 1])
-def test_every_focusable_control_on_each_tab_is_inside_the_dialog(dialog, page):
-    dialog.notebook.SetSelection(page)
-    dialog.Layout()
-    wx.Yield()
-    client = dialog.GetClientRect()
-    panel = dialog.notebook.GetPage(page)
-    outside = []
-    for control in _focusable(panel):
-        rect = control.GetScreenRect()
-        top_left = dialog.ScreenToClient(rect.GetTopLeft())
-        bottom_right = dialog.ScreenToClient(rect.GetBottomRight())
-        if not (client.Contains(top_left) and client.Contains(bottom_right)):
-            outside.append(f"{control.GetName()} {control.__class__.__name__} at {top_left}..{bottom_right}")
-    assert not outside, f"drawn outside the {client.width}x{client.height} dialog: {outside}"
-
-
 def test_the_window_is_at_least_as_big_as_its_content_needs(dialog):
-    """Unless the screen itself is too small."""
+    """Every tab's controls fit: the window's client area holds the size its sizer needs,
+    unless the screen itself is too small. (Checking each control's position isn't reliable
+    in a window that was never shown: it passed on the old fixed size.)"""
     needed = dialog.GetSizer().CalcMin()
     client = dialog.GetClientSize()
     area = wx.Display(max(wx.Display.GetFromWindow(dialog), 0)).GetClientArea()

@@ -846,8 +846,21 @@ class ProcessingOptionsDialog(wx.Dialog):
         # When None, no Apply button is shown.
         self._on_apply = on_apply
         self.init_ui()
-        self.SetSize((600, 400))
+        self._size_to_content()
         self.Centre()
+
+    def _size_to_content(self):
+        """Size the dialog to its tallest tab, at least 600 by 400, and no bigger than the
+        screen. A fixed 600 by 400 cut off the AI Model tab's Prompt style list and custom
+        prompt box: Tab still reached them, but they were drawn below the window's edge, so
+        a keyboard user saw focus disappear (4.9.2 acceptance testing)."""
+        self.Fit()
+        width, height = self.GetSize()
+        width, height = max(width, 600), max(height, 400)
+        index = wx.Display.GetFromWindow(self)
+        area = wx.Display(index if index != wx.NOT_FOUND else 0).GetClientArea()
+        self.SetSize((min(width, area.width), min(height, area.height)))
+        self.SetMinSize((min(600, area.width), min(400, area.height)))
     
     def init_ui(self):
         """Initialize the dialog UI"""
