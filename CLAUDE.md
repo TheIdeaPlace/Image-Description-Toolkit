@@ -23,6 +23,8 @@ pytest --cov=scripts pytest_tests/
 pytest -m unit pytest_tests/   # markers: slow, integration, unit, regression
 ```
 
+On a developer's own PC, run only the windowless tests. Many tests build real ImageDescriber windows and dialogs (`test_batch_stop_restart.py`, `test_batch_checkpoint.py`, `test_gui_folder_scope.py`, `test_play_video.py`, `gui/test_alt_mnemonics_windows.py`, `test_provider_dialog_refresh.py` and others), which take focus from whoever is working there. A filter that leaves them out: `--ignore-glob="*wx*" --ignore-glob="*dialog*" --ignore-glob="*gui*"`, plus `test_gui_bridge.py` by name, since it has no wx. Run the full suite in a test VM, or let CI run it on the pull request. Windows AI tests are the exception: they need the Copilot+ NPU, which a VM doesn't have, so keep those runs short and close what they open.
+
 ### Building (Windows)
 ```batch
 BuildAndRelease\WinBuilds\builditall_wx.bat   # all three apps
@@ -114,13 +116,12 @@ ImageDescriber keeps its own persistence: chat turns are still `ImageDescription
 ## Critical Rules
 
 ### PyInstaller Frozen Mode Imports
-`from scripts.X`, `from imagedescriber.X`, `from analysis.X` **always fail in frozen mode**. Use:
+`from scripts.X`, `from imagedescriber.X`, `from analysis.X` **always fail in frozen mode**. Import the package path first and fall back to the flat module name the frozen build uses, as `idt_core/config.py` does:
 ```python
-# At module level — NOT inside functions
 try:
-    from config_loader import load_json_config   # frozen mode
+    from idt_core.config_loader import load_json_config   # from source
 except ImportError:
-    from scripts.config_loader import load_json_config  # dev mode
+    from config_loader import load_json_config            # frozen mode
 ```
 
 ### wx Silent Failures
@@ -180,6 +181,6 @@ Create `docs/WorkTracking/YYYY-MM-DD-session-summary.md` for non-trivial session
 ## Additional Reference
 - `docs/KEYBOARD_SHORTCUTS.md` — every accelerator and Alt mnemonic in both GUIs, Windows and macOS, plus the rules a new one must clear
 - `docs/DEVELOPER_GUIDE.md` — comprehensive developer guide (architecture, `idt_core` inventory, CLI commands, build system, testing, conventions)
-- `.github/copilot-instructions.md` — full agent guidelines and protocols
+- `.github/copilot-instructions.md` — instructions for GitHub Copilot only; Claude follows this file instead
 - `docs/WorkTracking/PRE_COMMIT_VERIFICATION_CHECKLIST.md` — pre-commit checklist
 - `BuildAndRelease/BUILD_SYSTEM_REFERENCE.md` — build troubleshooting
