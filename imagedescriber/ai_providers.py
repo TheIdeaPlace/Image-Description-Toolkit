@@ -674,7 +674,12 @@ from abc import ABC, abstractmethod
 
 class AIProvider(ABC):
     """Base class for AI providers"""
-    
+
+    #: True for a provider that decodes and sizes the original file itself, the way the CLI
+    #: sends it. ImageDescriber's worker then passes the file as it is, rather than first
+    #: shrinking a HEIC to a 2048-pixel JPEG and capping the size for cloud uploads (#530).
+    prepares_own_images = False
+
     @abstractmethod
     def get_provider_name(self) -> str:
         """Return the name of this provider"""
@@ -2038,6 +2043,9 @@ class AppleProvider(AIProvider):
     account: images never leave the Mac.
     """
 
+    # load_for_api decodes a HEIC at full size; Apple's server resizes internally.
+    prepares_own_images = True
+
     def __init__(self):
         self.last_usage = None
 
@@ -2141,6 +2149,10 @@ class WindowsAIProvider(AIProvider):
     never leave the PC. Its models are kinds of description and it takes no prompt: the prompt
     passed here is ignored, and the workers record it as "none".
     """
+
+    # load_for_api decodes a HEIC at full size, and the core provider scales a picture down
+    # only past what the helper takes (4 MB, 4096 pixels on a side).
+    prepares_own_images = True
 
     def __init__(self):
         self.last_usage = None
