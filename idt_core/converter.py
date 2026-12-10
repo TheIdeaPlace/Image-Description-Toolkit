@@ -25,15 +25,76 @@ MIME_TYPES: dict[str, str] = {
 _NEEDS_CONVERSION = frozenset({".heic", ".heif", ".bmp", ".tiff", ".tif"})
 
 
-def load_for_api(path: Path) -> tuple[bytes, str]:
+#: ISO BMFF brands of HEVC-coded HEIF (still images and sequences).
+_HEVC_HEIF_BRANDS = frozenset({b"heic", b"heix", b"heim", b"heis",
+                               b"hevc", b"hevx", b"hevm", b"hevs"})
+
+
+def is_hevc_heif(data: bytes) -> bool:
+    """Whether ``data`` is a HEVC HEIF file, by its ``ftyp`` box: the major brand or any
+    compatible brand. Generic ``mif1`` alone isn't enough: AVIF uses it too."""
+    if len(data) < 16 or data[4:8] != b"ftyp":
+        return False
+    size = min(int.from_bytes(data[0:4], "big"), len(data), 4096)
+    brands = [data[8:12]] + [data[i:i + 4] for i in range(16, size - 3, 4)]
+    return any(b in _HEVC_HEIF_BRANDS for b in brands)
+
+
+def heif_is_stored_upright(data: bytes) -> bool:
+    """Whether a HEIF file's pixels are stored the way up they're shown: no ``irot`` box
+    turns them and no ``imir`` box mirrors them. About a third of iPhone photos are stored
+    turned (irot 270 or 180).
+
+    Conservative: any ``irot`` with a non-zero angle anywhere, or any ``imir``, counts as
+    turned, including a thumbnail's, or the same four bytes by chance in the image data.
+    A false "turned" only means the photo is converted, which is always safe."""
+    i = data.find(b"irot")
+    while i >= 0:
+        if i + 4 < len(data) and data[i + 4] & 3:
+            return False
+        i = data.find(b"irot", i + 4)
+    return b"imir" not in data
+
+
+def upright_image(image_bytes: bytes, mime_type: str) -> tuple[bytes, str]:
+    """``(bytes, mime)`` with any EXIF rotation applied to the pixels, for a model that
+    ignores the Orientation tag (Apple's fm serve ignores it, and HEIF's irot, as checked
+    on macOS 27.3, 12/9/2026). Unchanged when there's no tag or it's 1; otherwise turned
+    upright and saved as a JPEG."""
+    from PIL import Image, ImageOps
+    try:
+        img = Image.open(io.BytesIO(image_bytes))
+        orientation = img.getexif().get(0x0112, 1)
+    except Exception:                                               # noqa: BLE001
+        return image_bytes, mime_type
+    if orientation in (None, 0, 1):
+        return image_bytes, mime_type
+    img = _flatten(ImageOps.exif_transpose(img))
+    out = io.BytesIO()
+    img.save(out, format="JPEG", quality=92)
+    return out.getvalue(), "image/jpeg"
+
+
+def load_for_api(path: Path, keep_heic: bool = False) -> tuple[bytes, str]:
     """
     Load an image as bytes ready for an AI provider API call.
     HEIC/HEIF and BMP are converted to JPEG in memory.
     TIFF is also converted because several cloud providers reject it.
+    ``keep_heic`` sends a HEIC/HEIF file's own bytes instead, labelled
+    image/heic, for a provider that decodes it itself
+    (``BaseProvider.accepts_heic``), but only when the bytes really are HEVC
+    HEIF stored upright: a JPEG renamed .heic, an AVIF, or a photo stored
+    turned (which the model would see on its side) is converted as before,
+    and the conversion turns it upright.
     Returns (image_bytes, mime_type).
     """
     suffix = path.suffix.lower()
     if suffix in (".heic", ".heif"):
+        if keep_heic:
+            data = path.read_bytes()
+            if is_hevc_heif(data) and heif_is_stored_upright(data):
+                # image/heic for .heif too: it is the label checked against fm.
+                return data, "image/heic"
         return _heic_to_jpeg_bytes(path)
     if suffix in (".bmp", ".tiff", ".tif"):
         return _pil_to_jpeg_bytes(path)
@@ -69,8 +130,10 @@ def _heic_to_jpeg_bytes(path: Path) -> tuple[bytes, str]:
 
 
 def _pil_to_jpeg_bytes(path: Path) -> tuple[bytes, str]:
-    from PIL import Image
-    img = Image.open(path).convert("RGB")
+    from PIL import Image, ImageOps
+    # The JPEG is saved without EXIF, so a TIFF from a camera or scanner is turned upright
+    # first, or it would reach the model on its side.
+    img = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
     return _pil_image_to_jpeg_bytes(img)
 
 

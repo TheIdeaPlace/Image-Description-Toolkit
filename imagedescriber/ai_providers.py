@@ -674,7 +674,12 @@ from abc import ABC, abstractmethod
 
 class AIProvider(ABC):
     """Base class for AI providers"""
-    
+
+    #: True for a provider that decodes and sizes the original file itself, the way the CLI
+    #: sends it. ImageDescriber's worker then passes the file as it is, rather than first
+    #: shrinking a HEIC to a 2048-pixel JPEG and capping the size for cloud uploads (#530).
+    prepares_own_images = False
+
     @abstractmethod
     def get_provider_name(self) -> str:
         """Return the name of this provider"""
@@ -2038,6 +2043,11 @@ class AppleProvider(AIProvider):
     account: images never leave the Mac.
     """
 
+    # describe_image sends a HEIC's own bytes (macOS decodes it, #532) and anything else as
+    # load_for_api reads it; the core provider scales only a picture over 10 MB, and Apple's
+    # server resizes internally.
+    prepares_own_images = True
+
     def __init__(self):
         self.last_usage = None
 
@@ -2082,7 +2092,9 @@ class AppleProvider(AIProvider):
         try:
             core = _CoreProvider(model=model or DEFAULT_MODEL,
                                  options=user_options("apple"))
-            image_bytes, mime_type = load_for_api(Path(image_path))
+            # A HEIC goes as it is: macOS decodes it, as `idt describe` sends it (#532).
+            image_bytes, mime_type = load_for_api(Path(image_path),
+                                                  keep_heic=getattr(core, "accepts_heic", False) is True)
             result = core.describe(image_bytes, mime_type, prompt)
         except AppleFMError as exc:
             message = str(exc)
@@ -2141,6 +2153,10 @@ class WindowsAIProvider(AIProvider):
     never leave the PC. Its models are kinds of description and it takes no prompt: the prompt
     passed here is ignored, and the workers record it as "none".
     """
+
+    # load_for_api decodes a HEIC at full size. The core provider scales a picture over 4 MB
+    # down to 4096 pixels on its longer side; the helper scales anything else to 4096 itself.
+    prepares_own_images = True
 
     def __init__(self):
         self.last_usage = None

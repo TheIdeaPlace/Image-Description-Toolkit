@@ -1,3 +1,19 @@
+## [Unreleased] - 4.9.2
+
+### 🐛 Bug Fixes
+
+**Windows AI and Apple Intelligence see your photos at full size in ImageDescriber (#530)**
+- ImageDescriber shrank every HEIC to a 2048-pixel JPEG at quality 85, and cut any picture over 3.75 MB down to size, before any provider saw it. Those limits are for the online services. Windows AI and Apple Intelligence now get the photo the way `idt describe` sends it: a HEIC becomes a full-size JPEG, and a picture is scaled down only when it's too big to send: over 4 MB for Windows AI, over 10 MB for Apple, to 4,096 pixels on its longer side.
+- The difference changed results: in a 1,804-item batch, Windows' content filter declined 8 photos as 2048-pixel copies and described all 8 at full size.
+- No temporary JPEG is written for these two providers. Every other provider is unchanged.
+- Apple Intelligence, in ImageDescriber and on the command line: a picture over 10 MB is scaled down before it's sent, since Apple's model server drops a request that's too large.
+- A TIFF with a rotation in its EXIF is turned upright before it's sent to any provider, on the command line and in ImageDescriber. It used to reach the model on its side.
+
+**Apple Intelligence gets HEIC photos as they are (#532)**
+- On macOS 27.3, `fm serve` decodes `image/heic` itself; undecodable bytes are refused with HTTP 400, now reported as "Apple Intelligence couldn't read this picture" and marked per image. So with Apple Intelligence a HEIC stored upright is no longer re-encoded as a JPEG first, in ImageDescriber or `idt describe`. Only bytes with an HEVC HEIF brand count, always labelled `image/heic`. A HEIC over 10 MB is still scaled down as a JPEG.
+- `fm serve` applies neither a HEIF `irot`/`imir` nor a JPEG's EXIF Orientation: a four-colour test picture read the same with and without the tag. About a third of iPhone HEICs are stored turned (irot 270 or 180), so those are still converted, upright. And a JPEG or PNG tagged with a rotation is now turned upright before it goes to Apple; before, Apple described such photos on their side, in every version.
+- `BaseProvider.accepts_heic` marks a provider that takes HEIC; only Apple sets it. The workspace still keeps its converted JPEG copy for reports and the viewer. Windows AI still converts: its half of #532 needs the helper to check for the HEVC codec.
+
 ## [4.9.1] - 2026-11-27
 
 ### 🐛 Bug Fixes

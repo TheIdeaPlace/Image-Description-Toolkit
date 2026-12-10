@@ -672,39 +672,43 @@ class ProcessingWorker(threading.Thread):
             provider.api_key = api_key
         
         try:
+            # The on-device providers decode and size the original themselves, as the CLI
+            # sends it. Shrinking it here first changed what Windows' model said about the
+            # same photo, and made the GUI and the CLI send different pictures (#530).
+            own_images = getattr(provider, 'prepares_own_images', False) is True
+
             # Check if it's a HEIC file and convert if needed
             path_obj = Path(image_path)
-            if path_obj.suffix.lower() in ['.heic', '.heif']:
+            if not own_images and path_obj.suffix.lower() in ['.heic', '.heif']:
                 converted_path = self._convert_heic_to_jpeg(image_path)
                 if converted_path:
                     image_path = converted_path
                 else:
                     raise Exception("Failed to convert HEIC file")
             
-            # Read and encode image with size limits
-            with open(image_path, 'rb') as f:
-                image_data = f.read()
-            
             # Check file size and resize if too large
             # Claude has 5MB limit, target 3.75MB to account for base64 encoding overhead
             max_size = 3.75 * 1024 * 1024  # 3.75MB
             temp_image_path = None
-            
-            if len(image_data) > max_size:
-                # Resize and save to temporary file
-                image_data = self._resize_image_data(image_data, max_size)
-                
-                # Create temp file with optimized image
-                temp_dir = Path(tempfile.gettempdir())
-                temp_image_path = temp_dir / f"temp_optimized_{int(time.time())}_{Path(image_path).stem}.jpg"
-                with open(temp_image_path, 'wb') as f:
-                    f.write(image_data)
-                
-                # Use temp file path for processing
-                processing_path = str(temp_image_path)
-            else:
-                # Use original file path
-                processing_path = image_path
+            # Use original file path unless it has to be made smaller
+            processing_path = image_path
+
+            if not own_images:
+                with open(image_path, 'rb') as f:
+                    image_data = f.read()
+
+                if len(image_data) > max_size:
+                    # Resize and save to temporary file
+                    image_data = self._resize_image_data(image_data, max_size)
+
+                    # Create temp file with optimized image
+                    temp_dir = Path(tempfile.gettempdir())
+                    temp_image_path = temp_dir / f"temp_optimized_{int(time.time())}_{Path(image_path).stem}.jpg"
+                    with open(temp_image_path, 'wb') as f:
+                        f.write(image_data)
+
+                    # Use temp file path for processing
+                    processing_path = str(temp_image_path)
             
             try:
                 # Process with the selected provider.

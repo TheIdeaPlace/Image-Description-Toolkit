@@ -20,7 +20,7 @@ from .progress import Progress
 from .workspace import Workspace, WorkspaceItem, WorkspaceDescription, BUNDLE_EXT
 from .gui_bridge import gui_workspace_to_bundle, bundle_to_gui_workspace_dict
 
-__version__ = "4.9.1"
+__version__ = "4.9.2"
 
 __all__ = [
     "Project",

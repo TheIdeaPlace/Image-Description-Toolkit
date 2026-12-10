@@ -222,7 +222,7 @@ def test_apple_setup_flag_halts_but_server_crash_does_not(monkeypatch, tmp_path)
     import ai_providers
     from idt_core.providers import apple
     import idt_core.converter as conv
-    monkeypatch.setattr(conv, "load_for_api", lambda p: (b"x", "image/jpeg"))
+    monkeypatch.setattr(conv, "load_for_api", lambda p, **k: (b"x", "image/jpeg"))
     img = tmp_path / "a.jpg"
     img.write_bytes(b"x")
 
