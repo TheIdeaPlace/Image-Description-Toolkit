@@ -167,6 +167,10 @@ begin
   WizardForm.StatusLabel.Caption := Caption;
   if Done then
     Log('Windows AI set up')
+  else if ResultCode = 2 then
+    { The script's "this PC can't use it": Windows older than 11 24H2, or no NPU. Not a
+      failure, so no message; the log says which. }
+    Log('Windows AI not set up: this PC can''t use it. The reason is in ' + LogFile)
   else
   begin
     Log('Windows AI setup failed, code ' + IntToStr(ResultCode));

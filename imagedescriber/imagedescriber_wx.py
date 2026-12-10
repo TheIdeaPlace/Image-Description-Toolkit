@@ -4143,10 +4143,12 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
                 # CRITICAL: Must Raise() before showing modal dialogs — without it the dialog
                 # can appear hidden behind the main window and block all further UI actions.
                 self.Raise()
+                # Names the folder the next dialog opens on. The old text said the bundle goes
+                # "next to your images", which it never does (found in 4.9.2 acceptance testing).
                 result = wx.MessageBox(
-                    "Before processing, please choose where to save the workspace bundle.\n\n"
-                    "A .idtw workspace bundle will be created next to your images so that "
-                    "both ImageDescriber and the idt CLI can share the same results.\n\n"
+                    "Before processing, choose where to save the workspace bundle (.idtw). "
+                    "ImageDescriber and the idt command line both use it.\n\n"
+                    f"The next window starts in {get_default_workspaces_root()}.\n\n"
                     "Continue?",
                     "Save Workspace Bundle",
                     wx.YES_NO | wx.ICON_QUESTION,
@@ -10718,7 +10720,8 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
                 "Features:\n"
                 "• Document-based workspace for project management\n"
                 "• Individual and batch image processing\n"
-                "• Multiple AI providers (Ollama, OpenAI, Claude)\n"
+                "• AI providers: Ollama, OpenAI, Claude, Claude Code, Apple Intelligence "
+                "(Mac), Windows AI (Windows), and MLX (Mac)\n"
                 "• Video frame extraction with nested display\n"
                 "• HEIC image conversion support\n"
                 "• Integrated viewer mode for browsing workflow results\n"

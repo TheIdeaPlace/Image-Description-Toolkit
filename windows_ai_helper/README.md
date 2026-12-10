@@ -124,8 +124,10 @@ install a package over one of the same version with different contents) and the 
 certificate's subject, then signs the two `.msix` files with the same Azure signing as IDT's
 exes. The installer carries the one for the PC's architecture to `{app}\windows_ai` and, if the
 "Set up Windows AI" task is ticked (offered on Windows 11 24H2 and later), runs
-`install_windows_ai.ps1` as the person installing. On a PC without an NPU it does nothing
-(`-Force` overrides that). Otherwise it adds the Windows App Runtime 1.8 if the
+`install_windows_ai.ps1` as the person installing. On a PC without an NPU, or on Windows older
+than 11 24H2, it does nothing and exits 2, which the installer logs as "this PC can't use it"
+without showing an error (`-Force` sets it up without an NPU). It exits 0 when set up and 1
+when setup failed. Otherwise it adds the Windows App Runtime 1.8 if the
 PC doesn't have it (Microsoft's own installer, downloaded and checked for Microsoft's signature,
 about 100 MB), then the helper package. Its log is `idt_windows_ai_setup.log` in the person's
 Temp folder. Uninstalling IDT removes the helper package; the runtime stays, as other apps use it.
