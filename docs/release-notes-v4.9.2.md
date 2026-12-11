@@ -88,8 +88,13 @@ sending them, in ImageDescriber and on the command line.
   workspace under the name of one that already existed, for example by pressing Enter at
   each prompt on a folder you'd described before, its descriptions for the same pictures
   were replaced without a word. Now ImageDescriber asks "Replace it?", with No as the
-  default, and if you say No it offers a free name such as "Trip photos (2)". The automatic
-  save after a batch never replaces an existing workspace; it uses the next free name.
+  default. If you say No, it offers a free name such as "Trip photos (2)". Cancel or Escape
+  saves nothing. The automatic save after a batch never replaces an existing workspace; it
+  uses the next free name. Loading a folder over an open workspace starts a new, unsaved
+  one, so its pictures are never saved into the workspace you had open.
+- **`idt describe --showgui` picks up where it left off.** Run it again on a folder it has
+  described before, and ImageDescriber opens that folder's workspace and continues it, as
+  `idt describe` does. Before, it started a new workspace and described everything again.
 - **Help, About can be read with a screen reader.** It's now a read-only text box you can
   arrow through, labelled About ImageDescriber. Before, JAWS read only the name and version,
   and NVDA a few cut-off words. It also lists every provider: Ollama, OpenAI, Claude, Claude

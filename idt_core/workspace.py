@@ -615,12 +615,20 @@ class Workspace:
         return ws
 
     @classmethod
-    def open(cls, path: Path) -> "Workspace":
-        """Open an existing bundle, or create one if it does not exist yet."""
+    def bundle_path(cls, path: Path) -> Path:
+        """The folder ``open(path)`` reads or writes: ``path`` itself when it already is a
+        bundle or ends in .idtw, otherwise ``path`` with .idtw added. Callers that must know
+        whether a save would land in an existing bundle ask this, so their answer can't
+        drift from where open() actually writes."""
         path = Path(path)
         if path.suffix.lower() != BUNDLE_EXT and not cls.is_bundle(path):
             path = path.with_name(path.name + BUNDLE_EXT)
-        path = Path(os.path.abspath(path))
+        return Path(os.path.abspath(path))
+
+    @classmethod
+    def open(cls, path: Path) -> "Workspace":
+        """Open an existing bundle, or create one if it does not exist yet."""
+        path = cls.bundle_path(path)
         if not cls.is_bundle(path) and not _has_bundle_content(path):
             return cls.create(path)
         # A manifest missing from a bundle that has content is never replaced:

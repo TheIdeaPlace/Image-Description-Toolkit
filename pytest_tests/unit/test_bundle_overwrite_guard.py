@@ -1,9 +1,11 @@
-"""Saving under an existing workspace name asks first; the automatic save never overwrites.
+"""A save never writes a workspace into another one without the person's say-so.
 
 Found in 4.9.2 acceptance testing: load the same folder into a new workspace, start
 processing, and press Enter at each prompt. The proposed name is the folder's, so the save
 went into the earlier bundle and replaced its descriptions with the new workspace's empty
-ones, silently. The same was true of the automatic save after a batch.
+ones, silently. The fix is one guard in gui_workspace_to_bundle, which every save goes
+through. These tests need no window and no wxPython; the GUI flow is in
+test_bundle_overwrite_guard_gui.py.
 """
 
 import sys
@@ -16,117 +18,105 @@ for _p in (str(_ROOT), str(_ROOT / "imagedescriber")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from idt_core.gui_bridge import BundleExistsError, gui_workspace_to_bundle  # noqa: E402
+from idt_core.workspace import Workspace  # noqa: E402
 from imagedescriber.workspace_manager import (  # noqa: E402
-    bundle_exists, bundle_path_for, unused_bundle_name,
+    bundle_exists, bundle_path_for, existing_bundle_for_source, unused_bundle_name,
 )
 
 pytestmark = pytest.mark.unit
 
 
-def _bundle(parent: Path, name: str) -> Path:
-    path = parent / f"{name}.idtw"
-    path.mkdir(parents=True)
-    (path / "manifest.json").write_text("{}", encoding="utf-8")
-    return path
+def _gui_dict(photo: Path, description: str = "") -> dict:
+    descriptions = []
+    if description:
+        descriptions = [{"id": "1", "text": description, "model": "m", "prompt_style": "narrative",
+                         "created": "2026-12-11T10:00:00", "provider": "ollama"}]
+    return {"directory_paths": [str(photo.parent)], "items": {str(photo): {
+        "file_path": str(photo), "item_type": "image", "descriptions": descriptions}}}
 
 
-def test_the_bundle_path_adds_idtw_once(tmp_path):
-    assert bundle_path_for(tmp_path, "Trip") == tmp_path / "Trip.idtw"
-    assert bundle_path_for(tmp_path, "Trip.idtw") == tmp_path / "Trip.idtw"
-    assert bundle_path_for(tmp_path, "Trip.IDTW") == tmp_path / "Trip.IDTW"
+@pytest.fixture
+def photo(tmp_path):
+    p = tmp_path / "Pics" / "a.jpg"
+    p.parent.mkdir()
+    p.write_bytes(b"\xff\xd8\xff\xd9")
+    return p
 
 
-def test_an_existing_bundle_is_seen_with_or_without_the_extension(tmp_path):
-    _bundle(tmp_path, "Trip")
+def _description_in(bundle: Path) -> str:
+    return "".join(s.read_text(encoding="utf-8") for s in (bundle / "descriptions").rglob("*.json"))
+
+
+# ----- where a save lands ----- #
+
+@pytest.mark.parametrize("name", ["Trip", "Trip.idtw", "Trip.IDTW"])
+def test_bundle_path_for_matches_where_workspace_open_writes(tmp_path, name):
+    expected = bundle_path_for(tmp_path, name)
+    assert Workspace.open(tmp_path / name).path == expected
+
+
+def test_an_existing_bundle_folder_without_the_extension_is_found(tmp_path):
+    """Workspace.open writes into a bundle folder named "Trip" as it is; so must the check."""
+    bare = tmp_path / "Trip"
+    Workspace.create(bare)            # creates Trip.idtw ...
+    (tmp_path / "Trip.idtw").rename(bare)   # ... renamed to a bare folder that is a bundle
+    assert Workspace.is_bundle(bare)
+    assert bundle_path_for(tmp_path, "Trip") == Workspace.open(bare).path == bare.resolve()
     assert bundle_exists(tmp_path, "Trip")
-    assert bundle_exists(tmp_path, "Trip.idtw")
-    assert not bundle_exists(tmp_path, "Other")
 
 
 def test_the_first_free_name_is_offered(tmp_path):
     assert unused_bundle_name(tmp_path, "Trip") == "Trip"
-    _bundle(tmp_path, "Trip")
+    Workspace.create(tmp_path / "Trip")
     assert unused_bundle_name(tmp_path, "Trip") == "Trip (2)"
-    _bundle(tmp_path, "Trip (2)")
+    Workspace.create(tmp_path / "Trip (2)")
     assert unused_bundle_name(tmp_path, "Trip.idtw") == "Trip (3)"
 
 
-def test_saving_under_the_free_name_keeps_the_earlier_descriptions(tmp_path):
-    """The data-loss case itself: a second workspace for the same folder, saved under the
-    name the automatic save now picks, leaves the first bundle's description alone."""
-    from idt_core.gui_bridge import gui_workspace_to_bundle
+# ----- the one guard ----- #
 
-    photo = tmp_path / "Pics" / "a.jpg"
-    photo.parent.mkdir()
-    photo.write_bytes(b"\xff\xd8\xff\xd9")
-    described = {"directory_paths": [str(photo.parent)], "items": {str(photo): {
-        "file_path": str(photo), "item_type": "image",
-        "descriptions": [{"id": "1", "text": "A red door.", "model": "m", "prompt_style": "narrative",
-                          "created": "2026-12-11T10:00:00", "provider": "ollama"}]}}}
-    empty = {"directory_paths": [str(photo.parent)], "items": {str(photo): {
-        "file_path": str(photo), "item_type": "image", "descriptions": []}}}
+def test_a_new_workspace_is_refused_where_one_already_exists(tmp_path, photo):
     root = tmp_path / "idt"
-    first = gui_workspace_to_bundle(described, root / "Pics", copy_images=False)
-    second = gui_workspace_to_bundle(empty, root / unused_bundle_name(root, "Pics"),
-                                     copy_images=False)
-    assert second.path.name == "Pics (2).idtw"
-    sidecars = list((first.path / "descriptions").rglob("*.json"))
-    assert sidecars and "A red door." in sidecars[0].read_text(encoding="utf-8")
+    gui_workspace_to_bundle(_gui_dict(photo, "A red door."), root / "Pics", copy_images=False,
+                            existing="refuse")
+    with pytest.raises(BundleExistsError):
+        gui_workspace_to_bundle(_gui_dict(photo), root / "Pics", copy_images=False,
+                                existing="refuse")
+    assert "A red door." in _description_in(root / "Pics.idtw"), "the earlier description is kept"
 
 
-wx = pytest.importorskip("wx", reason="wxPython not installed in this environment")
+def test_replacing_needs_to_be_asked_for(tmp_path, photo):
+    root = tmp_path / "idt"
+    gui_workspace_to_bundle(_gui_dict(photo, "A red door."), root / "Pics", copy_images=False,
+                            existing="refuse")
+    gui_workspace_to_bundle(_gui_dict(photo, "A blue door."), root / "Pics", copy_images=False,
+                            existing="replace")
+    assert "A blue door." in _description_in(root / "Pics.idtw")
 
 
-class _FakeDialog:
-    shown = []
-    answer = None
-
-    def __init__(self, parent, message, caption, style):
-        self.message, self.caption, self.style = message, caption, style
-
-    def ShowModal(self):
-        _FakeDialog.shown.append(self)
-        return _FakeDialog.answer
-
-    def Destroy(self):
-        pass
+def test_every_caller_has_to_say_what_it_expects(tmp_path, photo):
+    with pytest.raises(TypeError):
+        gui_workspace_to_bundle(_gui_dict(photo), tmp_path / "X")     # no existing=
+    with pytest.raises(ValueError):
+        gui_workspace_to_bundle(_gui_dict(photo), tmp_path / "X", existing="overwrite")
 
 
-@pytest.fixture
-def frame_class(monkeypatch):
-    import imagedescriber_wx
-    _FakeDialog.shown = []
-    monkeypatch.setattr(imagedescriber_wx.wx, "MessageDialog", _FakeDialog)
-    return imagedescriber_wx.ImageDescriberFrame
+# ----- --showgui resumes the workspace for the same folder ----- #
+
+def test_the_workspace_for_this_folder_is_found_to_resume(tmp_path, photo):
+    root = tmp_path / "idt"
+    ws = Workspace.create(root / "Pics")
+    ws.sources = [{"path": str(photo.parent), "recursive": True}]
+    ws.save_manifest()
+    found = existing_bundle_for_source(root, photo.parent)
+    assert found == (ws.path, False)
 
 
-class _Self:
-    workspace_file = None
-
-
-def test_replacing_asks_with_no_as_the_default(frame_class, tmp_path):
-    _bundle(tmp_path, "Trip")
-    _FakeDialog.answer = wx.ID_NO
-    assert frame_class._confirm_replace_bundle(_Self(), "Trip", str(tmp_path)) is False
-    dlg = _FakeDialog.shown[-1]
-    assert dlg.style & wx.NO_DEFAULT and dlg.style & wx.YES_NO
-    assert "Trip" in dlg.message and "Replace it?" in dlg.message
-    _FakeDialog.answer = wx.ID_YES
-    assert frame_class._confirm_replace_bundle(_Self(), "Trip", str(tmp_path)) is True
-
-
-def test_saving_the_open_workspace_onto_itself_is_not_asked(frame_class, tmp_path):
-    me = _Self()
-    me.workspace_file = _bundle(tmp_path, "Trip")
-    assert frame_class._confirm_replace_bundle(me, "Trip", str(tmp_path)) is True
-    assert _FakeDialog.shown == []
-
-
-def test_both_save_paths_use_the_guard():
-    source = (_ROOT / "imagedescriber" / "imagedescriber_wx.py").read_text(encoding="utf-8")
-    prompt = source[source.index("def _prompt_and_create_bundle"):]
-    prompt = prompt[:prompt.index("\n    def ", 10)]
-    assert "bundle_exists(" in prompt and "_confirm_replace_bundle(" in prompt
-    auto = source[source.index("def _auto_save_bundle"):]
-    auto = auto[:auto.index("\n    def ", 10)]
-    assert "unused_bundle_name(" in auto
+def test_a_same_named_workspace_for_another_folder_is_not_resumed(tmp_path, photo):
+    root = tmp_path / "idt"
+    ws = Workspace.create(root / "Pics")
+    ws.sources = [{"path": str(tmp_path / "elsewhere" / "Pics"), "recursive": True}]
+    ws.save_manifest()
+    assert existing_bundle_for_source(root, photo.parent) is None
+    assert existing_bundle_for_source(root, tmp_path / "nothing") is None

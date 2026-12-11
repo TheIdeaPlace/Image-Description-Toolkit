@@ -203,10 +203,16 @@ def test_a_different_workspace_is_saved_in_full(frame, written):
     """The record belongs to one workspace and bundle; another one writes everything."""
     from data_models import ImageItem, ImageWorkspace
     f, src = frame
+    bundle = f.workspace_file
     other = ImageWorkspace(new_workspace=True)
     for n in ("a.jpg", "b.jpg", "c.jpg"):
         other.add_item(ImageItem(str(src / n)))
     f.workspace = other
+    # A different workspace forgets the last one's bundle, so it can't be saved over it
+    # unasked (4.9.2 acceptance review) ...
+    assert f.workspace_file is None
+    # ... and opening a bundle sets the path right after, as load_workspace does.
+    f.workspace_file = bundle
     f._save_bundle()
     assert len(written) == 3
 

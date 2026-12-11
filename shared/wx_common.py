@@ -29,12 +29,6 @@ try:
 except ImportError:
     app_replaced = None
 
-try:
-    from shared.mac_accessibility import set_accessible_name as _set_mac_accessible_name
-except ImportError:  # no VoiceOver naming; Windows names come from wx's own SetName
-    def _set_mac_accessible_name(window, label):
-        return False
-
 
 def _with_replaced_notice(message: str) -> str:
     """``message``, led by "quit and reopen" if the app was replaced while open.
@@ -798,8 +792,7 @@ def show_about_dialog(parent, app_name: str, version: str,
     label = wx.StaticText(dlg, label=f"&About {app_name}")
     text = wx.TextCtrl(dlg, value=about_text(app_name, version, description, developers, website),
                        style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_WORDWRAP,
-                       name=f"About {app_name}")   # the label, read by NVDA, JAWS, Narrator
-    _set_mac_accessible_name(text, f"About {app_name}")   # VoiceOver; no-op elsewhere
+                       name=f"About {app_name}")   # the label only, never the content
     text.SetInsertionPoint(0)
 
     ok_btn = wx.Button(dlg, wx.ID_OK, "OK")
@@ -812,7 +805,16 @@ def show_about_dialog(parent, app_name: str, version: str,
     dlg.SetSizer(sizer)
 
     # Focus starts in the text, at its first line, so it can be read and arrowed through;
-    # Tab reaches OK, and Enter or Escape closes.
+    # Tab reaches OK. Enter closes from the text too: a multi-line edit keeps Enter for
+    # itself, and this one is read-only, so Enter there would otherwise do nothing. Escape
+    # closes through the OK button (no Cancel button, so OK is the escape id).
+    def on_key(event):
+        if event.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER) and not event.HasAnyModifiers():
+            dlg.EndModal(wx.ID_OK)
+            return
+        event.Skip()
+
+    dlg.Bind(wx.EVT_CHAR_HOOK, on_key)
     wx.CallAfter(text.SetFocus)
 
     dlg.ShowModal()
