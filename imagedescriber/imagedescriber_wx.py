@@ -6059,7 +6059,8 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
             if current and Path(current).resolve() == target.resolve():
                 return "replace"
         except OSError:
-            pass
+            # A path that can't be resolved isn't provably the open workspace: ask.
+            current = None
         # Cancel as well as Yes and No: on Windows a Yes/No box has no close button and
         # ignores Escape, so without it Escape here did nothing.
         dlg = wx.MessageDialog(

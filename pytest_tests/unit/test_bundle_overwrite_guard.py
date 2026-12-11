@@ -53,7 +53,8 @@ def _description_in(bundle: Path) -> str:
 @pytest.mark.parametrize("name", ["Trip", "Trip.idtw", "Trip.IDTW"])
 def test_bundle_path_for_matches_where_workspace_open_writes(tmp_path, name):
     expected = bundle_path_for(tmp_path, name)
-    assert Workspace.open(tmp_path / name).path == expected
+    written = Workspace.open(tmp_path / name).path
+    assert written == expected
 
 
 def test_an_existing_bundle_folder_without_the_extension_is_found(tmp_path):
@@ -62,7 +63,8 @@ def test_an_existing_bundle_folder_without_the_extension_is_found(tmp_path):
     Workspace.create(bare)            # creates Trip.idtw ...
     (tmp_path / "Trip.idtw").rename(bare)   # ... renamed to a bare folder that is a bundle
     assert Workspace.is_bundle(bare)
-    assert bundle_path_for(tmp_path, "Trip") == Workspace.open(bare).path == bare.resolve()
+    written = Workspace.open(bare).path
+    assert bundle_path_for(tmp_path, "Trip") == written == bare.resolve()
     assert bundle_exists(tmp_path, "Trip")
 
 
@@ -129,7 +131,11 @@ def test_a_path_typed_in_other_letter_case_finds_the_workspace(tmp_path, photo):
     ws = Workspace.create(root / "Pics")
     ws.sources = [{"path": str(photo.parent), "recursive": True}]
     ws.save_manifest()
-    assert existing_bundle_for_source(root, Path(str(photo.parent).upper())) == (ws.path, False)
+    found = existing_bundle_for_source(root, Path(str(photo.parent).upper()))
+    # The same folder, though macOS spells it as typed ("PICS.idtw") and compares paths
+    # with case, so compare the folders, not the text.
+    assert found is not None
+    assert found[0].samefile(ws.path) and found[1] is False
 
 
 def test_a_same_named_workspace_for_another_folder_is_not_resumed(tmp_path, photo):

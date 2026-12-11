@@ -32,7 +32,7 @@ def _frame():
     yield f
     f.Destroy()
     wx.SafeYield()
-    del app
+    assert app is not None       # kept alive for the module's tests
 
 
 @pytest.fixture
@@ -57,9 +57,9 @@ def _jpeg(path: Path):
 
 def _described_bundle(root: Path, src: Path, text: str, **item_fields) -> Path:
     """A saved workspace for ``src`` with ``text`` as a.jpg's description."""
-    from idt_core.gui_bridge import gui_workspace_to_bundle
+    import idt_core.gui_bridge as gui_bridge
     photo = src / "a.jpg"
-    ws = gui_workspace_to_bundle(
+    ws = gui_bridge.gui_workspace_to_bundle(
         {"directory_paths": [str(src)], "items": {str(photo): {
             **item_fields,
             "file_path": str(photo), "item_type": "image", "descriptions": [{
