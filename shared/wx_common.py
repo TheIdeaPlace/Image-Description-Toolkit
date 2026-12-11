@@ -787,7 +787,7 @@ def show_about_dialog(parent, app_name: str, version: str,
     # acceptance testing).
     dlg = wx.Dialog(parent, title=f"About {app_name}",
                     style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
-    dlg.SetSize((520, 420))
+    dlg.SetSize(dlg.FromDIP(wx.Size(520, 420)))
 
     label = wx.StaticText(dlg, label=f"&About {app_name}")
     text = wx.TextCtrl(dlg, value=about_text(app_name, version, description, developers, website),

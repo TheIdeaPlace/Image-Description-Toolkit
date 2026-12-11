@@ -4098,6 +4098,38 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         logger.info(f"autostart_batch: options={options}")
         self.on_process_all(None, skip_existing=True, preset_options=options)
 
+    def open_and_autostart(self, source: Path, resume=None, **autostart) -> None:
+        """The `idt describe --showgui` start-up, as one sequence: open the folder (or the
+        workspace that already describes it), then start the batch.
+
+        One call, not three CallAfters: load_workspace waits on its read with SafeYield,
+        which runs queued CallAfters, so a queued Load Directory and batch ran before the
+        workspace was there ("'NoneType' object has no attribute 'add_directory'", 4.9.2
+        review). Each step here returns only once it's done.
+
+        ``resume`` is ``(bundle, copies_originals)`` from existing_bundle_for_source.
+        """
+        if resume:
+            bundle, copies_originals = resume
+            self.load_workspace(bundle)
+            if self.workspace_file is None:
+                return                       # it didn't open; load_workspace said why
+            # The batch below describes what's left, so an interrupted run's own question
+            # would only interrupt an unattended start.
+            if self.workspace.batch_state:
+                self._skip_resume_prompt = True
+            if copies_originals:
+                # Its items are the copies inside the bundle, so adding the folder again
+                # would list every picture twice. Pictures added to the folder since are
+                # not picked up yet (see the 4.9.2 release notes).
+                logger.info(f"Resuming {bundle}; it keeps copies, so new pictures in "
+                            f"{source} aren't added")
+            else:
+                self.load_directory(source, append=True)
+        else:
+            self.load_directory(source)
+        self.autostart_batch(**autostart)
+
     def on_process_all(self, event, skip_existing: bool = True, preset_options: Optional[dict] = None,
                        scope_paths: Optional[list] = None, scope_label: Optional[str] = None):
         """Process images in batch
@@ -6028,9 +6060,10 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         dlg = wx.MessageDialog(
             self,
             f"A workspace named {target.name} already exists in {parent_dir}.\n\n"
-            "Replace it? Descriptions saved there for the same pictures will be lost.\n\n"
-            "Choose No to save under a different name.",
-            "Replace Workspace",
+            "Save into it? Its descriptions of the same pictures will be replaced with "
+            "this workspace's.\n\n"
+            "Choose No to save under a different name, or Cancel to not save.",
+            "Save Into Existing Workspace",
             wx.YES_NO | wx.CANCEL | wx.NO_DEFAULT | wx.ICON_WARNING,
         )
         try:
@@ -8282,6 +8315,9 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
     # Phase 4: Resume functionality
     def prompt_resume_batch(self):
         """Show dialog to resume interrupted batch"""
+        if getattr(self, "_skip_resume_prompt", False):
+            self._skip_resume_prompt = False     # open_and_autostart is describing the rest
+            return
         batch_state = self.workspace.batch_state
 
         # Count remaining items
@@ -11113,7 +11149,9 @@ def main():
             wx.CallAfter(lambda: frame.switch_mode('viewer'))
     elif args.path:
         # Load directory or workspace normally
-        path = Path(args.path)
+        # Resolved, as the CLI and ImageWorkspace.add_directory store it: a relative or
+        # mapped path otherwise matched no saved workspace and scanned under other keys.
+        path = Path(args.path).resolve()
         # A .idtw workspace is a folder too: check for it first, or it was loaded
         # as a folder of pictures (only the old .idt file name was recognised;
         # real-service check of the installed build, 11/16/2026).
@@ -11132,24 +11170,18 @@ def main():
                 resume = None
         if is_workspace:
             wx.CallAfter(lambda: frame.load_workspace(path))
-        elif resume:
-            bundle, copies_originals = resume
-            wx.CallAfter(lambda: frame.load_workspace(bundle))
-            if not copies_originals:
-                wx.CallAfter(lambda: frame.load_directory(path, append=True))
-        elif path.is_dir():
-            wx.CallAfter(lambda: frame.load_directory(path))
-
-        # --autostart: begin the batch right after the directory loads. on_process_all
-        # defers itself until the scan finishes, so this is safe to queue immediately.
-        if args.autostart and path.is_dir() and not is_workspace:
-            wx.CallAfter(lambda: frame.autostart_batch(
+        elif args.autostart and path.is_dir():
+            # One CallAfter for the whole start-up, so its steps run in order.
+            wx.CallAfter(lambda: frame.open_and_autostart(
+                path, resume,
                 provider=args.provider,
                 model=args.model,
                 prompt=args.prompt,
                 geocode=args.geocode,
                 copy_originals=args.copy_originals,
             ))
+        elif path.is_dir():
+            wx.CallAfter(lambda: frame.load_directory(path))
 
     frame.Show()
     app.MainLoop()

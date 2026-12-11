@@ -118,7 +118,14 @@ def existing_bundle_for_source(workspace_root: Path, source: Path):
         return None
 
     def norm(p) -> str:
-        return os.path.normcase(os.path.abspath(str(p))).rstrip("\\/")
+        # Resolved, as the CLI and the GUI store source paths, and case-folded where the
+        # file system usually ignores case (Windows, and macOS, where normcase doesn't).
+        try:
+            text = str(Path(p).resolve())
+        except OSError:
+            text = os.path.abspath(str(p))
+        text = os.path.normcase(text).rstrip("\\/")
+        return text.casefold() if sys.platform in ("win32", "darwin") else text
 
     wanted = norm(source)
     if not any(norm(s.get("path", "")) == wanted for s in (ws.sources or []) if s.get("path")):

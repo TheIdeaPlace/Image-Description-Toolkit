@@ -212,6 +212,12 @@ def test_the_silent_save_after_a_batch_never_lands_in_an_existing_workspace(
     assert "A red door." in _description_in(earlier / "Pics.idtw")
 
 
+def test_the_interrupted_batch_question_is_skipped_once_for_an_autostart():
+    frame = SimpleNamespace(_skip_resume_prompt=True)    # no workspace: asking would fail
+    assert Frame.prompt_resume_batch(frame) is None
+    assert frame._skip_resume_prompt is False
+
+
 # ----- A different workspace is never saved over the open one's bundle ----- #
 
 def test_a_new_workspace_forgets_the_bundle_the_last_one_was_saved_in():

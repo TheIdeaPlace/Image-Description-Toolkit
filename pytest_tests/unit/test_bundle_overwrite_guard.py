@@ -113,6 +113,25 @@ def test_the_workspace_for_this_folder_is_found_to_resume(tmp_path, photo):
     assert found == (ws.path, False)
 
 
+def test_a_relative_path_finds_the_workspace_too(tmp_path, photo, monkeypatch):
+    root = tmp_path / "idt"
+    ws = Workspace.create(root / "Pics")
+    ws.sources = [{"path": str(photo.parent.resolve()), "recursive": True}]
+    ws.save_manifest()
+    monkeypatch.chdir(tmp_path)
+    assert existing_bundle_for_source(root, Path("Pics")) == (ws.path, False)
+
+
+@pytest.mark.skipif(sys.platform not in ("win32", "darwin"),
+                    reason="Linux file systems are case-sensitive")
+def test_a_path_typed_in_other_letter_case_finds_the_workspace(tmp_path, photo):
+    root = tmp_path / "idt"
+    ws = Workspace.create(root / "Pics")
+    ws.sources = [{"path": str(photo.parent), "recursive": True}]
+    ws.save_manifest()
+    assert existing_bundle_for_source(root, Path(str(photo.parent).upper())) == (ws.path, False)
+
+
 def test_a_same_named_workspace_for_another_folder_is_not_resumed(tmp_path, photo):
     root = tmp_path / "idt"
     ws = Workspace.create(root / "Pics")

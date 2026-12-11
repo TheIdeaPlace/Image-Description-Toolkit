@@ -61,6 +61,39 @@ os.environ["IDT_USER_CONFIG_DIR"] = _SCRATCH_USER_CONFIG
 _atexit.register(_shutil.rmtree, _SCRATCH_USER_CONFIG, True)
 
 
+# Any test module that uses wxPython, directly or through a *_wx module, is marked
+# "gui": it may build real windows, which take focus from whoever is working at the
+# PC. `pytest -m "not gui"` runs the rest, and is the only safe run on a developer's own
+# machine; CI and the test VM run everything. Detected from the module's source, so a
+# new GUI test can't be left out the way file-name globs left out dozens (12/11/2026).
+import re as _re
+
+_GUI_SOURCE = _re.compile(
+    r"^\s*(?:import|from)\s+[\w.]*wx\b"          # import wx, from imagedescriber_wx ...
+    r"|importorskip\(\s*['\"][\w.]*wx['\"]"      # pytest.importorskip("wx"), ("chat_app_wx")
+    r"|wx\.App\(|ImageDescriberFrame\(",
+    _re.MULTILINE,
+)
+_gui_module_cache: dict = {}
+
+
+def _module_uses_wx(path) -> bool:
+    key = str(path)
+    if key not in _gui_module_cache:
+        try:
+            text = Path(key).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            text = ""
+        _gui_module_cache[key] = bool(_GUI_SOURCE.search(text))
+    return _gui_module_cache[key]
+
+
+def pytest_collection_modifyitems(config, items):
+    for item in items:
+        if _module_uses_wx(item.fspath):
+            item.add_marker(pytest.mark.gui)
+
+
 @pytest.fixture(autouse=True)
 def isolate_user_config(tmp_path, monkeypatch):
     """A fresh, empty user config dir for every test, and no IDT_CONFIG_DIR."""
