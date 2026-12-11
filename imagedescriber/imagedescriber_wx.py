@@ -262,7 +262,8 @@ if getattr(sys, 'frozen', False):
     from data_models import ImageDescription, ImageItem, ImageWorkspace, WORKSPACE_VERSION
     from workspace_manager import (
         get_default_workspaces_root, get_next_untitled_name,
-        is_untitled_workspace, propose_workspace_name_from_url
+        is_untitled_workspace, propose_workspace_name_from_url,
+        bundle_exists, unused_bundle_name, bundle_path_for,
     )
     from dialogs_wx import (
         DirectorySelectionDialog,
@@ -309,7 +310,8 @@ else:
         from .data_models import ImageDescription, ImageItem, ImageWorkspace, WORKSPACE_VERSION
         from .workspace_manager import (
             get_default_workspaces_root, get_next_untitled_name,
-            is_untitled_workspace, propose_workspace_name_from_url
+            is_untitled_workspace, propose_workspace_name_from_url,
+            bundle_exists, unused_bundle_name, bundle_path_for,
         )
         from .dialogs_wx import (
             DirectorySelectionDialog,
@@ -355,7 +357,8 @@ else:
         from data_models import ImageDescription, ImageItem, ImageWorkspace, WORKSPACE_VERSION
         from workspace_manager import (
             get_default_workspaces_root, get_next_untitled_name,
-            is_untitled_workspace, propose_workspace_name_from_url
+            is_untitled_workspace, propose_workspace_name_from_url,
+            bundle_exists, unused_bundle_name, bundle_path_for,
         )
         from dialogs_wx import (
             DirectorySelectionDialog,
@@ -5959,7 +5962,9 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         source = Path(self.workspace.directory_paths[0])
         workspace_root = get_default_workspaces_root()
         workspace_root.mkdir(parents=True, exist_ok=True)
-        bundle_path = workspace_root / source.name
+        # Never into an existing bundle: that would replace its descriptions for the same
+        # pictures without asking. The first free name instead ("Trip (2)").
+        bundle_path = workspace_root / unused_bundle_name(workspace_root, source.name)
         try:
             snap_seq = self._checkpointer.snapshot_seq()
             ws_dict = self.workspace.to_dict()
@@ -5980,6 +5985,32 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
             logger.info(f"Auto-saved workspace bundle: {bundle.path}")
         except Exception as exc:
             logger.error(f"Auto-bundle save failed: {exc}", exc_info=True)
+
+    def _confirm_replace_bundle(self, name: str, parent_dir) -> bool:
+        """Ask before saving into a bundle that already exists, with No as the default.
+
+        Saving there replaces the descriptions it holds for the same pictures. Without this,
+        Enter at each prompt on the same folder silently erased an earlier workspace's
+        descriptions (4.9.2 acceptance testing). Saving the open workspace onto itself isn't
+        a replacement, so it isn't asked."""
+        target = bundle_path_for(Path(parent_dir), name)
+        current = getattr(self, "workspace_file", None)
+        try:
+            if current and Path(current).resolve() == target.resolve():
+                return True
+        except OSError:
+            pass
+        dlg = wx.MessageDialog(
+            self,
+            f"A workspace named {target.stem} already exists in {parent_dir}.\n\n"
+            "Replace it? Descriptions saved there for the same pictures will be lost.",
+            "Replace Workspace",
+            wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING,
+        )
+        try:
+            return dlg.ShowModal() == wx.ID_YES
+        finally:
+            dlg.Destroy()
 
     def _prompt_and_create_bundle(self, title: str = "Save Workspace Bundle",
                                   proposed_name: str = None) -> bool:
@@ -6028,19 +6059,25 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         finally:
             dir_dlg.Destroy()
 
-        name_dlg = wx.TextEntryDialog(
-            self,
-            # No "<name>" placeholder: NVDA read it as "less than name greater
-            # than" (#426).
-            WORKSPACE_NAME_PROMPT,
-            title, proposed_name
-        )
-        try:
-            if name_dlg.ShowModal() != wx.ID_OK:
-                return False
-            name = (name_dlg.GetValue() or "").strip() or proposed_name
-        finally:
-            name_dlg.Destroy()
+        while True:
+            name_dlg = wx.TextEntryDialog(
+                self,
+                # No "<name>" placeholder: NVDA read it as "less than name greater
+                # than" (#426).
+                WORKSPACE_NAME_PROMPT,
+                title, proposed_name
+            )
+            try:
+                if name_dlg.ShowModal() != wx.ID_OK:
+                    return False
+                name = (name_dlg.GetValue() or "").strip() or proposed_name
+            finally:
+                name_dlg.Destroy()
+            if not bundle_exists(Path(parent_dir), name) or self._confirm_replace_bundle(
+                    name, parent_dir):
+                break
+            # Not replacing: offer the first free name instead, and ask again.
+            proposed_name = unused_bundle_name(Path(parent_dir), name)
 
         bundle_path = Path(parent_dir) / name
         try:

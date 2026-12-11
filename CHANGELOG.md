@@ -20,7 +20,11 @@
 - Help, About lists every provider.
 - `install_windows_ai.ps1` exits 2 when the PC can't use Windows AI (no NPU, or Windows older than 11 24H2). The installer logs that as "this PC can't use it", where it used to log "Windows AI set up".
 
-**Dependencies (#525):** pillow-heif 1.9.0, openai 3.60.0, anthropic 2.14.0.
+**Fixes from the second round of 4.9.2 acceptance testing**
+- Saving under an existing workspace name asks "Replace it?" (No by default) and, on No, offers the first free name ("Trip (2)"). Before, it silently replaced that bundle's descriptions for the same pictures with the new workspace's, which could be empty. The automatic save after a batch never writes into an existing bundle; it uses the first free name. (`bundle_exists`, `unused_bundle_name` in `workspace_manager.py`.)
+- Help, About is a read-only multi-line text box named "About ImageDescriber", not a wxHtmlWindow, which exposed only its name: JAWS read just the name and version, NVDA a cut-off scrap.
+
+**Dependencies (#525):** requirements raised to pillow-heif >= 1.9.0, openai >= 3.60.0, anthropic >= 2.14.0. The 4.9.2 builds installed pillow-heif 1.9.0, openai 3.66.0 and anthropic 2.20.0.
 
 ## [4.9.1] - 2026-11-27
 

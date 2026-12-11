@@ -68,6 +68,32 @@ def get_next_untitled_name(workspace_root: Optional[Path] = None) -> str:
     return f"Untitled {counter}"
 
 
+def bundle_path_for(parent: Path, name: str) -> Path:
+    """The .idtw bundle a save under ``name`` in ``parent`` writes to: Workspace.open adds the
+    extension when the name lacks it."""
+    path = Path(parent) / name
+    return path if path.suffix.lower() == ".idtw" else path.with_name(path.name + ".idtw")
+
+
+def bundle_exists(parent: Path, name: str) -> bool:
+    """Whether saving under ``name`` would write into an existing bundle or folder. Saving
+    there replaces the descriptions it holds for the same pictures, so callers must ask
+    first (4.9.2 acceptance testing: Enter, Enter, Enter erased an earlier workspace)."""
+    return bundle_path_for(parent, name).exists()
+
+
+def unused_bundle_name(parent: Path, name: str) -> str:
+    """``name`` if no bundle has it in ``parent``, otherwise ``name (2)``, ``name (3)`` and so
+    on: the first free one."""
+    base = name[:-5] if name.lower().endswith(".idtw") else name
+    if not bundle_exists(parent, base):
+        return base
+    counter = 2
+    while bundle_exists(parent, f"{base} ({counter})"):
+        counter += 1
+    return f"{base} ({counter})"
+
+
 def propose_workspace_name_from_url(url: str) -> str:
     """Generate a workspace name from a URL."""
     from urllib.parse import urlparse

@@ -84,12 +84,20 @@ sending them, in ImageDescriber and on the command line.
   bundle would be created next to your images. It's saved in the folder you choose next,
   which starts in your workspace folder (the idt folder in Documents, unless you've changed
   it), and the message now names that folder.
-- **Help, About lists every provider:** Ollama, OpenAI, Claude, Claude Code, Apple
-  Intelligence, Windows AI and MLX.
+- **Saving a workspace never replaces another one without asking.** If you saved a new
+  workspace under the name of one that already existed, for example by pressing Enter at
+  each prompt on a folder you'd described before, its descriptions for the same pictures
+  were replaced without a word. Now ImageDescriber asks "Replace it?", with No as the
+  default, and if you say No it offers a free name such as "Trip photos (2)". The automatic
+  save after a batch never replaces an existing workspace; it uses the next free name.
+- **Help, About can be read with a screen reader.** It's now a read-only text box you can
+  arrow through, labelled About ImageDescriber. Before, JAWS read only the name and version,
+  and NVDA a few cut-off words. It also lists every provider: Ollama, OpenAI, Claude, Claude
+  Code, Apple Intelligence, Windows AI and MLX.
 - **The installer's log is accurate about Windows AI.** On a PC that can't use Windows AI,
   it used to log "Windows AI set up" anyway. It now logs that the PC can't use it.
-- **Updated libraries:** pillow-heif 1.9.0, which IDT uses to read HEIC photos, the OpenAI
-  library 3.60.0, and the Anthropic library 2.14.0.
+- **Updated libraries:** pillow-heif 1.9.0, which IDT uses to read HEIC photos, and newer
+  versions of the OpenAI and Anthropic libraries.
 
 ## What changed in 4.9.1
 
