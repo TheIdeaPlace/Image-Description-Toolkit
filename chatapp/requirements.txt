@@ -31,9 +31,9 @@ wxPython>=4.3.2        # Cross-platform GUI framework
 # REQUIRED - AI Providers
 # ----------------------------------------------------------------------------
 requests>=2.34.2       # HTTP requests
-ollama>=0.6.3          # Ollama Python client
-openai>=3.60.0          # OpenAI API
-anthropic>=2.14.0       # Anthropic Claude API
+ollama>=0.6.5          # Ollama Python client
+openai>=3.65.0          # OpenAI API
+anthropic>=2.17.0       # Anthropic Claude API
 
 # ----------------------------------------------------------------------------
 # REQUIRED - Attachments
