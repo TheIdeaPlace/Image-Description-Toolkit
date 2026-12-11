@@ -157,10 +157,10 @@ def test_counts_survive_save_reload_save_through_the_real_gui_model(tmp_path):
         metadata={"input_tokens": 3925, "output_tokens": 593, "total_tokens": 4518}))
     gui.add_item(item)
 
-    first = gui_workspace_to_bundle(gui.to_dict(), tmp_path / "One")
+    first = gui_workspace_to_bundle(gui.to_dict(), tmp_path / "One", existing="refuse")
     assert next(i for i in first.items() if i.described).active_description.input_tokens == 3925
 
     reloaded = ImageWorkspace.from_dict(bundle_to_gui_workspace_dict(first))
-    second = gui_workspace_to_bundle(reloaded.to_dict(), tmp_path / "Two")
+    second = gui_workspace_to_bundle(reloaded.to_dict(), tmp_path / "Two", existing="refuse")
     d = next(i for i in second.items() if i.described).active_description
     assert (d.input_tokens, d.output_tokens) == (3925, 593)

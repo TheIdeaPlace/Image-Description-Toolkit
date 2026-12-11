@@ -781,73 +781,58 @@ def show_about_dialog(parent, app_name: str, version: str,
                          developers=["John Doe"],
                          website="https://example.com")
     """
-    import wx.html
-    
-    # Create dialog
-    dlg = wx.Dialog(parent, title=f"About {app_name}", 
+    # A read-only multi-line text box, the platform's own control, which every screen reader
+    # can read and arrow through. The wxHtmlWindow this replaced exposed only its name, so
+    # JAWS read just "ImageDescriber, version 4.9.2" and NVDA a cut-off scrap (#415; 4.9.2
+    # acceptance testing).
+    dlg = wx.Dialog(parent, title=f"About {app_name}",
                     style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
-    dlg.SetSize((500, 400))
-    
-    # Create HTML window for content
-    # The name carries the version: wxHtmlWindow draws its own text and screen
-    # readers may get nothing from it but this name (#415).
-    html_window = wx.html.HtmlWindow(dlg, style=wx.html.HW_SCROLLBAR_AUTO,
-                                     name=f"{app_name}, version {version}")
-    html_window.SetStandardFonts()
-    
-    # Build HTML content with semantic structure for screen readers
-    html_content = f"""
-    <html>
-    <body>
-        <h1>{app_name}</h1>
-        <p><strong>Version:</strong> {version}</p>
-        """
-    
-    # Add description (convert newlines to HTML)
-    if description:
-        # Replace bullet points and newlines with HTML
-        desc_html = description.replace('\n\n', '</p><p>')
-        desc_html = desc_html.replace('\n• ', '<br>• ')
-        desc_html = desc_html.replace('\n', '<br>')
-        html_content += f"<p>{desc_html}</p>"
-    
-    # Add developers if provided
-    if developers:
-        html_content += "<p><strong>Developed by:</strong><br>"
-        for dev in developers:
-            html_content += f"{dev}<br>"
-        html_content += "</p>"
-    
-    # Add website if provided
-    if website:
-        html_content += f'<p><strong>Website:</strong> <a href="{website}">{website}</a></p>'
-    
-    # Add license info
-    html_content += """
-        <p><strong>License:</strong> Licensed under the terms of the project license.</p>
-    </body>
-    </html>
-    """
-    
-    html_window.SetPage(html_content)
-    
-    # Create OK button
+    dlg.SetSize(dlg.FromDIP(wx.Size(520, 420)))
+
+    label = wx.StaticText(dlg, label=f"&About {app_name}")
+    text = wx.TextCtrl(dlg, value=about_text(app_name, version, description, developers, website),
+                       style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_WORDWRAP,
+                       name=f"About {app_name}")   # the label only, never the content
+    text.SetInsertionPoint(0)
+
     ok_btn = wx.Button(dlg, wx.ID_OK, "OK")
     ok_btn.SetDefault()
-    
-    # Layout
+
     sizer = wx.BoxSizer(wx.VERTICAL)
-    sizer.Add(html_window, 1, wx.ALL | wx.EXPAND, 10)
+    sizer.Add(label, 0, wx.LEFT | wx.RIGHT | wx.TOP, 10)
+    sizer.Add(text, 1, wx.ALL | wx.EXPAND, 10)
     sizer.Add(ok_btn, 0, wx.ALL | wx.ALIGN_CENTER, 10)
-    
     dlg.SetSizer(sizer)
-    
-    # Set focus to OK button for keyboard access
-    wx.CallAfter(ok_btn.SetFocus)
-    
-    # Show modal
+
+    # Focus starts in the text, at its first line, so it can be read and arrowed through;
+    # Tab reaches OK. Enter closes from the text too: a multi-line edit keeps Enter for
+    # itself, and this one is read-only, so Enter there would otherwise do nothing. Escape
+    # closes through the OK button (no Cancel button, so OK is the escape id).
+    def on_key(event):
+        if event.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER) and not event.HasAnyModifiers():
+            dlg.EndModal(wx.ID_OK)
+            return
+        event.Skip()
+
+    dlg.Bind(wx.EVT_CHAR_HOOK, on_key)
+    wx.CallAfter(text.SetFocus)
+
     dlg.ShowModal()
     dlg.Destroy()
+
+
+def about_text(app_name: str, version: str, description: str = "",
+               developers: List[str] = None, website: str = "") -> str:
+    """The About box's text: plain lines, in reading order."""
+    parts = [app_name, f"Version {version}"]
+    if description:
+        parts.append(description.strip())
+    if developers:
+        parts.append("Developed by: " + ", ".join(developers))
+    if website:
+        parts.append(f"Website: {website}")
+    parts.append("License: Licensed under the terms of the project license.")
+    return "\n\n".join(parts)
 
 
 # ==================== UTILITIES ====================

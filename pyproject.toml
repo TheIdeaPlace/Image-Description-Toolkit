@@ -50,7 +50,8 @@ markers = [
     "slow: marks tests as slow (deselect with '-m \"not slow\"')",
     "integration: marks tests as integration tests",
     "unit: marks tests as unit tests",
-    "regression: marks tests as regression tests for specific bugs"
+    "regression: marks tests as regression tests for specific bugs",
+    "gui: set automatically on modules that use wxPython; they may build windows (deselect on a developer PC with '-m \"not gui\"')",
 ]
 
 [tool.coverage.run]

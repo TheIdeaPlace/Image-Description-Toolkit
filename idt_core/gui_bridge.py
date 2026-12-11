@@ -196,11 +196,18 @@ def _ws_desc_to_gui(w: WorkspaceDescription) -> dict:
 # GUI workspace dict  ->  bundle                                                #
 # --------------------------------------------------------------------------- #
 
+class BundleExistsError(FileExistsError):
+    """A new workspace was about to be written into a bundle that already exists. Writing it
+    would replace that bundle's descriptions for the same pictures, so it's refused unless
+    the caller passes existing="replace" after the person confirmed."""
+
+
 def gui_workspace_to_bundle(workspace_dict: dict, dest: Path,
                             copy_images: bool = True,
-                            progress: Optional[Callable[[int, int, str], None]] = None) -> Workspace:
+                            progress: Optional[Callable[[int, int, str], None]] = None,
+                            *, existing: str) -> Workspace:
     """
-    Build (or update) a .idtw bundle from a GUI ImageWorkspace.to_dict() document.
+    Write a GUI ImageWorkspace.to_dict() document to a .idtw bundle.
     Images referenced by each item are copied into the bundle; originals untouched.
     Chat items are written to the bundle's chats/ store.
 
@@ -208,7 +215,18 @@ def gui_workspace_to_bundle(workspace_dict: dict, dest: Path,
         progress: Optional callback invoked as progress(done, total, name) after
             each item is written.  Lets the GUI drive a progress dialog through
             what is otherwise a long silent loop.  Never called with total == 0.
+        existing: What to do if a bundle is already at ``dest``. Every caller must say:
+            "refuse" raises BundleExistsError (a new workspace never lands in another
+            one), and "replace" writes into it (only after the person confirmed, or when
+            it's the open workspace's own bundle). This is the one guard against a save
+            silently erasing another workspace's descriptions (4.9.2 acceptance testing):
+            it sits here so every save path has it, including ones added later.
     """
+    if existing not in ("refuse", "replace"):
+        raise ValueError(f'existing must be "refuse" or "replace", not {existing!r}')
+    target = Workspace.bundle_path(dest)
+    if existing == "refuse" and target.exists():
+        raise BundleExistsError(f"A workspace already exists at {target}")
     ws = Workspace.open(dest)
 
     # Record this bundle's copy character so it round-trips and matches the CLI.

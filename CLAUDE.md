@@ -20,10 +20,11 @@ Supported AI providers: Ollama (local/cloud), OpenAI (GPT), Claude (Anthropic AP
 pytest pytest_tests/
 python run_unit_tests.py        # Python 3.13-compatible alternative
 pytest --cov=scripts pytest_tests/
-pytest -m unit pytest_tests/   # markers: slow, integration, unit, regression
+pytest -m unit pytest_tests/   # markers: slow, integration, unit, regression, gui
+pytest -m "not gui" pytest_tests/   # the only safe run on a developer's own PC
 ```
 
-On a developer's own PC, run only the windowless tests. Many tests build real ImageDescriber windows and dialogs (`test_batch_stop_restart.py`, `test_batch_checkpoint.py`, `test_gui_folder_scope.py`, `test_play_video.py`, `gui/test_alt_mnemonics_windows.py`, `test_provider_dialog_refresh.py` and others), which take focus from whoever is working there. A filter that leaves them out: `--ignore-glob="*wx*" --ignore-glob="*dialog*" --ignore-glob="*gui*"`, plus `test_gui_bridge.py` by name, since it has no wx. Run the full suite in a test VM, or let CI run it on the pull request. Windows AI tests are the exception: they need the Copilot+ NPU, which a VM doesn't have, so keep those runs short and close what they open.
+On a developer's own PC, run only the windowless tests: `pytest -m "not gui" pytest_tests/`. Many tests build real ImageDescriber windows and dialogs, which take focus from whoever is working there. `pytest_tests/conftest.py` marks every test module that imports wx or a `*_wx` module as `gui`, from its source, so a new GUI test is covered without anyone remembering to mark it. File-name globs such as `--ignore-glob="*gui*"` don't work: they missed about 20 window-building files, including `test_batch_checkpoint.py`. Run the full suite in a test VM, or let CI run it on the pull request. Windows AI tests are the exception: they need the Copilot+ NPU, which a VM doesn't have, so keep those runs short and close what they open.
 
 ### Building (Windows)
 ```batch

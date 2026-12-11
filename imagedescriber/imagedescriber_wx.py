@@ -262,7 +262,8 @@ if getattr(sys, 'frozen', False):
     from data_models import ImageDescription, ImageItem, ImageWorkspace, WORKSPACE_VERSION
     from workspace_manager import (
         get_default_workspaces_root, get_next_untitled_name,
-        is_untitled_workspace, propose_workspace_name_from_url
+        is_untitled_workspace, propose_workspace_name_from_url,
+        bundle_exists, unused_bundle_name, bundle_path_for, existing_bundle_for_source,
     )
     from dialogs_wx import (
         DirectorySelectionDialog,
@@ -309,7 +310,8 @@ else:
         from .data_models import ImageDescription, ImageItem, ImageWorkspace, WORKSPACE_VERSION
         from .workspace_manager import (
             get_default_workspaces_root, get_next_untitled_name,
-            is_untitled_workspace, propose_workspace_name_from_url
+            is_untitled_workspace, propose_workspace_name_from_url,
+            bundle_exists, unused_bundle_name, bundle_path_for, existing_bundle_for_source,
         )
         from .dialogs_wx import (
             DirectorySelectionDialog,
@@ -355,7 +357,8 @@ else:
         from data_models import ImageDescription, ImageItem, ImageWorkspace, WORKSPACE_VERSION
         from workspace_manager import (
             get_default_workspaces_root, get_next_untitled_name,
-            is_untitled_workspace, propose_workspace_name_from_url
+            is_untitled_workspace, propose_workspace_name_from_url,
+            bundle_exists, unused_bundle_name, bundle_path_for, existing_bundle_for_source,
         )
         from dialogs_wx import (
             DirectorySelectionDialog,
@@ -765,6 +768,27 @@ WORKSPACE_NAME_PROMPT = "Workspace name (it is saved as a folder ending in .idtw
 
 class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
     """Main application window for ImageDescriber"""
+
+    # The workspace in memory and the bundle it saves to travel together. Assigning a
+    # different workspace forgets the old bundle path, wherever that happens: Load
+    # Directory, a new workspace, a paste or a chat that starts one. Before, ten places
+    # replaced the workspace and only two cleared the path, so after Load Directory over an
+    # open workspace the next save wrote the new, undescribed pictures into the old bundle
+    # and erased its descriptions without asking (4.9.2 acceptance review). Code that opens
+    # a bundle sets workspace_file right after assigning the workspace, as it always has.
+    @property
+    def workspace(self):
+        return self.__dict__.get("_workspace")
+
+    @workspace.setter
+    def workspace(self, value):
+        if value is not self.__dict__.get("_workspace") and self.__dict__.get("workspace_file"):
+            self.__dict__["workspace_file"] = None
+            try:
+                self.update_window_title("ImageDescriber", "Untitled")
+            except Exception:                                       # noqa: BLE001
+                pass   # during construction, before the title machinery exists
+        self.__dict__["_workspace"] = value
 
     def __init__(self):
         wx.Frame.__init__(
@@ -4074,6 +4098,43 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         logger.info(f"autostart_batch: options={options}")
         self.on_process_all(None, skip_existing=True, preset_options=options)
 
+    def open_and_autostart(self, source: Path, resume=None, **autostart) -> None:
+        """The `idt describe --showgui` start-up, as one sequence: open the folder (or the
+        workspace that already describes it), then start the batch.
+
+        One call, not three CallAfters: load_workspace waits on its read with SafeYield,
+        which runs queued CallAfters, so a queued Load Directory and batch ran before the
+        workspace was there ("'NoneType' object has no attribute 'add_directory'", 4.9.2
+        review). Each step here returns only once it's done.
+
+        ``resume`` is ``(bundle, copies_originals)`` from existing_bundle_for_source.
+        """
+        if resume:
+            bundle, copies_originals = resume
+            self.load_workspace(bundle)
+            if self.workspace_file is None:
+                return                       # it didn't open; load_workspace said why
+            # The batch below describes what's left, so an interrupted run's own question
+            # would only interrupt an unattended start.
+            if self.workspace.batch_state:
+                self._skip_resume_prompt = True
+            if copies_originals:
+                # Its items are the copies inside the bundle, so adding the folder again
+                # would list every picture twice. Pictures added to the folder since are
+                # not picked up yet (see the 4.9.2 release notes).
+                logger.info(f"Resuming {bundle}; it keeps copies, so new pictures in "
+                            f"{source} aren't added")
+            else:
+                # With subfolders unless the workspace says otherwise: idt describe
+                # records its folder as recursive, and a plain scan would also save it
+                # back as not.
+                recursive = getattr(self.workspace, "directory_scan_recursive", {}).get(
+                    str(source), True)
+                self.load_directory(source, recursive=recursive, append=True)
+        else:
+            self.load_directory(source)
+        self.autostart_batch(**autostart)
+
     def on_process_all(self, event, skip_existing: bool = True, preset_options: Optional[dict] = None,
                        scope_paths: Optional[list] = None, scope_label: Optional[str] = None):
         """Process images in batch
@@ -5959,7 +6020,9 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         source = Path(self.workspace.directory_paths[0])
         workspace_root = get_default_workspaces_root()
         workspace_root.mkdir(parents=True, exist_ok=True)
-        bundle_path = workspace_root / source.name
+        # Never into an existing bundle: that would replace its descriptions for the same
+        # pictures without asking. The first free name instead ("Trip (2)").
+        bundle_path = workspace_root / unused_bundle_name(workspace_root, source.name)
         try:
             snap_seq = self._checkpointer.snapshot_seq()
             ws_dict = self.workspace.to_dict()
@@ -5968,6 +6031,7 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
                 "Saving workspace", len(ws_dict.get("items") or {}),
                 lambda cb: gui_workspace_to_bundle(
                     ws_dict, bundle_path, copy_images=copy_images, progress=cb,
+                    existing="refuse",
                 ),
             )
             self.workspace_file = bundle.path
@@ -5980,6 +6044,39 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
             logger.info(f"Auto-saved workspace bundle: {bundle.path}")
         except Exception as exc:
             logger.error(f"Auto-bundle save failed: {exc}", exc_info=True)
+
+    def _confirm_replace_bundle(self, name: str, parent_dir) -> str:
+        """Ask before saving into a bundle that already exists, with No as the default.
+
+        Returns "replace" (Yes), "rename" (No: offer a free name instead) or "cancel"
+        (Cancel or Escape: don't save). Saving there replaces the descriptions it holds for
+        the same pictures; without this, Enter at each prompt on the same folder silently
+        erased an earlier workspace's descriptions (4.9.2 acceptance testing). Saving the
+        open workspace onto itself isn't a replacement, so it isn't asked."""
+        target = bundle_path_for(Path(parent_dir), name)
+        current = getattr(self, "workspace_file", None)
+        try:
+            if current and Path(current).resolve() == target.resolve():
+                return "replace"
+        except OSError:
+            # A path that can't be resolved isn't provably the open workspace: ask.
+            current = None
+        # Cancel as well as Yes and No: on Windows a Yes/No box has no close button and
+        # ignores Escape, so without it Escape here did nothing.
+        dlg = wx.MessageDialog(
+            self,
+            f"A workspace named {target.name} already exists in {parent_dir}.\n\n"
+            "Save into it? Its descriptions of the same pictures will be replaced with "
+            "this workspace's.\n\n"
+            "Choose No to save under a different name, or Cancel to not save.",
+            "Save Into Existing Workspace",
+            wx.YES_NO | wx.CANCEL | wx.NO_DEFAULT | wx.ICON_WARNING,
+        )
+        try:
+            answer = dlg.ShowModal()
+        finally:
+            dlg.Destroy()
+        return {wx.ID_YES: "replace", wx.ID_NO: "rename"}.get(answer, "cancel")
 
     def _prompt_and_create_bundle(self, title: str = "Save Workspace Bundle",
                                   proposed_name: str = None) -> bool:
@@ -6028,19 +6125,31 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         finally:
             dir_dlg.Destroy()
 
-        name_dlg = wx.TextEntryDialog(
-            self,
-            # No "<name>" placeholder: NVDA read it as "less than name greater
-            # than" (#426).
-            WORKSPACE_NAME_PROMPT,
-            title, proposed_name
-        )
-        try:
-            if name_dlg.ShowModal() != wx.ID_OK:
+        while True:
+            name_dlg = wx.TextEntryDialog(
+                self,
+                # No "<name>" placeholder: NVDA read it as "less than name greater
+                # than" (#426).
+                WORKSPACE_NAME_PROMPT,
+                title, proposed_name
+            )
+            try:
+                if name_dlg.ShowModal() != wx.ID_OK:
+                    return False
+                name = (name_dlg.GetValue() or "").strip() or proposed_name
+            finally:
+                name_dlg.Destroy()
+            if not bundle_exists(Path(parent_dir), name):
+                existing = "refuse"
+                break
+            answer = self._confirm_replace_bundle(name, parent_dir)
+            if answer == "replace":
+                existing = "replace"
+                break
+            if answer == "cancel":
                 return False
-            name = (name_dlg.GetValue() or "").strip() or proposed_name
-        finally:
-            name_dlg.Destroy()
+            # Not replacing: offer the first free name instead, and ask again.
+            proposed_name = unused_bundle_name(Path(parent_dir), name)
 
         bundle_path = Path(parent_dir) / name
         try:
@@ -6052,6 +6161,7 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
                 "Saving workspace", len(ws_dict.get("items") or {}),
                 lambda cb: gui_workspace_to_bundle(
                     ws_dict, bundle_path, copy_images=copy_images, progress=cb,
+                    existing=existing,
                 ),
             )
             self.workspace_file = bundle.path
@@ -8211,6 +8321,9 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
     # Phase 4: Resume functionality
     def prompt_resume_batch(self):
         """Show dialog to resume interrupted batch"""
+        if getattr(self, "_skip_resume_prompt", False):
+            self._skip_resume_prompt = False     # open_and_autostart is describing the rest
+            return
         batch_state = self.workspace.batch_state
 
         # Count remaining items
@@ -11042,27 +11155,39 @@ def main():
             wx.CallAfter(lambda: frame.switch_mode('viewer'))
     elif args.path:
         # Load directory or workspace normally
-        path = Path(args.path)
+        # Resolved, as the CLI and ImageWorkspace.add_directory store it: a relative or
+        # mapped path otherwise matched no saved workspace and scanned under other keys.
+        path = Path(args.path).resolve()
         # A .idtw workspace is a folder too: check for it first, or it was loaded
         # as a folder of pictures (only the old .idt file name was recognised;
         # real-service check of the installed build, 11/16/2026).
         from idt_core.workspace import Workspace
         is_workspace = path.suffix.lower() == '.idt' or Workspace.is_bundle(path)
+        # `idt describe --showgui` on a folder that already has a workspace resumes it, as
+        # plain `idt describe` does: open it, then (if it references its pictures in place)
+        # add the folder again, which picks up only new pictures. The batch then describes
+        # only what's undescribed. Without this the automatic save would make "Trip (2)"
+        # and describe everything again.
+        resume = None
+        if args.autostart and path.is_dir() and not is_workspace:
+            try:
+                resume = existing_bundle_for_source(get_default_workspaces_root(), path)
+            except Exception:                                       # noqa: BLE001
+                resume = None
         if is_workspace:
             wx.CallAfter(lambda: frame.load_workspace(path))
-        elif path.is_dir():
-            wx.CallAfter(lambda: frame.load_directory(path))
-
-        # --autostart: begin the batch right after the directory loads. on_process_all
-        # defers itself until the scan finishes, so this is safe to queue immediately.
-        if args.autostart and path.is_dir() and not is_workspace:
-            wx.CallAfter(lambda: frame.autostart_batch(
+        elif args.autostart and path.is_dir():
+            # One CallAfter for the whole start-up, so its steps run in order.
+            wx.CallAfter(lambda: frame.open_and_autostart(
+                path, resume,
                 provider=args.provider,
                 model=args.model,
                 prompt=args.prompt,
                 geocode=args.geocode,
                 copy_originals=args.copy_originals,
             ))
+        elif path.is_dir():
+            wx.CallAfter(lambda: frame.load_directory(path))
 
     frame.Show()
     app.MainLoop()

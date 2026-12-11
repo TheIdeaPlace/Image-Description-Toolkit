@@ -75,7 +75,7 @@ def test_gui_to_bundle_copies_images_and_leaves_originals(tmp_path, gui_workspac
     ws, src_dir = gui_workspace
     a_before = (src_dir / "a.jpg").read_bytes()
 
-    bundle = gui_workspace_to_bundle(ws.to_dict(), tmp_path / "Trip")
+    bundle = gui_workspace_to_bundle(ws.to_dict(), tmp_path / "Trip", existing="refuse")
 
     # images copied in, originals untouched
     assert (bundle.images_dir / "a.jpg").exists()
@@ -107,7 +107,7 @@ def test_bundle_to_gui_dict_loads_in_real_workspace(tmp_path, gui_workspace):
     from data_models import ImageWorkspace
 
     ws, src_dir = gui_workspace
-    bundle = gui_workspace_to_bundle(ws.to_dict(), tmp_path / "Trip")
+    bundle = gui_workspace_to_bundle(ws.to_dict(), tmp_path / "Trip", existing="refuse")
 
     gui_dict = bundle_to_gui_workspace_dict(bundle)
     # The real GUI loader must accept it without raising
@@ -127,7 +127,7 @@ def test_bundle_to_gui_dict_loads_in_real_workspace(tmp_path, gui_workspace):
 
 def test_gui_only_item_fields_round_trip(tmp_path, gui_workspace):
     ws, src_dir = gui_workspace
-    bundle = gui_workspace_to_bundle(ws.to_dict(), tmp_path / "Trip")
+    bundle = gui_workspace_to_bundle(ws.to_dict(), tmp_path / "Trip", existing="refuse")
 
     # b.jpg had batch_marked + processing_state — preserved in item.extra
     b = next(i for i in bundle.items() if i.image == "b.jpg")
@@ -181,7 +181,7 @@ def test_missing_file_does_not_crash(tmp_path):
             }
         },
     }
-    bundle = gui_workspace_to_bundle(gui_dict, tmp_path / "WS")
+    bundle = gui_workspace_to_bundle(gui_dict, tmp_path / "WS", existing="refuse")
     items = bundle.items()
     assert len(items) == 1
     assert items[0].is_missing is True
@@ -198,6 +198,7 @@ def test_progress_callback_reports_every_item(gui_workspace, tmp_path):
     gui_workspace_to_bundle(
         ws.to_dict(), tmp_path / "WS",
         progress=lambda done, total, name: calls.append((done, total, name)),
+        existing="refuse",
     )
 
     total_items = len(ws.to_dict()["items"])
@@ -210,5 +211,5 @@ def test_progress_callback_reports_every_item(gui_workspace, tmp_path):
 def test_progress_callback_is_optional(gui_workspace, tmp_path):
     """Omitting progress leaves behaviour unchanged (CLI and tests call it bare)."""
     ws, _src_dir = gui_workspace
-    bundle = gui_workspace_to_bundle(ws.to_dict(), tmp_path / "WS")
+    bundle = gui_workspace_to_bundle(ws.to_dict(), tmp_path / "WS", existing="refuse")
     assert len(bundle.items()) >= 2

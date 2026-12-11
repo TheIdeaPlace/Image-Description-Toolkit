@@ -68,6 +68,71 @@ def get_next_untitled_name(workspace_root: Optional[Path] = None) -> str:
     return f"Untitled {counter}"
 
 
+def bundle_path_for(parent: Path, name: str) -> Path:
+    """The bundle folder a save under ``name`` in ``parent`` writes to. Asks Workspace itself,
+    so it matches where Workspace.open writes: an existing bundle folder without .idtw is used
+    as it is, and anything else gets .idtw added."""
+    # idt_core.workspace is in the spec's hiddenimports, as idt_core.config is above.
+    from idt_core.workspace import Workspace
+    return Workspace.bundle_path(Path(parent) / name)
+
+
+def bundle_exists(parent: Path, name: str) -> bool:
+    """Whether saving under ``name`` would write into an existing bundle or folder. Saving
+    there replaces the descriptions it holds for the same pictures, so callers must ask
+    first (4.9.2 acceptance testing: Enter, Enter, Enter erased an earlier workspace)."""
+    return bundle_path_for(parent, name).exists()
+
+
+def unused_bundle_name(parent: Path, name: str) -> str:
+    """``name`` if no bundle has it in ``parent``, otherwise ``name (2)``, ``name (3)`` and so
+    on: the first free one."""
+    base = name[:-5] if name.lower().endswith(".idtw") else name
+    if not bundle_exists(parent, base):
+        return base
+    counter = 2
+    while bundle_exists(parent, f"{base} ({counter})"):
+        counter += 1
+    return f"{base} ({counter})"
+
+
+def existing_bundle_for_source(workspace_root: Path, source: Path):
+    """The bundle in ``workspace_root`` named for ``source`` that already describes it, as
+    ``(bundle_path, copies_originals)``, or None.
+
+    ``idt describe --showgui`` resumes that bundle, as plain ``idt describe`` does, instead
+    of making "Trip (2)" and describing everything again. A bundle of the same name made for
+    a different folder isn't resumed.
+    """
+    from idt_core.workspace import Workspace
+    import os
+
+    if not source.name:
+        return None
+    candidate = bundle_path_for(workspace_root, source.name)
+    if not Workspace.is_bundle(candidate):
+        return None
+    try:
+        ws = Workspace.open(candidate)
+    except Exception:                                               # noqa: BLE001
+        return None
+
+    def norm(p) -> str:
+        # Resolved, as the CLI and the GUI store source paths, and case-folded where the
+        # file system usually ignores case (Windows, and macOS, where normcase doesn't).
+        try:
+            text = str(Path(p).resolve())
+        except OSError:
+            text = os.path.abspath(str(p))
+        text = os.path.normcase(text).rstrip("\\/")
+        return text.casefold() if sys.platform in ("win32", "darwin") else text
+
+    wanted = norm(source)
+    if not any(norm(s.get("path", "")) == wanted for s in (ws.sources or []) if s.get("path")):
+        return None
+    return candidate, bool(ws.copy_originals)
+
+
 def propose_workspace_name_from_url(url: str) -> str:
     """Generate a workspace name from a URL."""
     from urllib.parse import urlparse

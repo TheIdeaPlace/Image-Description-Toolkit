@@ -20,7 +20,12 @@
 - Help, About lists every provider.
 - `install_windows_ai.ps1` exits 2 when the PC can't use Windows AI (no NPU, or Windows older than 11 24H2). The installer logs that as "this PC can't use it", where it used to log "Windows AI set up".
 
-**Dependencies (#525):** pillow-heif 1.9.0, openai 3.60.0, anthropic 2.14.0.
+**Fixes from the second round of 4.9.2 acceptance testing**
+- Saving under an existing workspace name asks "Save into it?" (No by default) and, on No, offers the first free name ("Trip (2)"). Before, it silently replaced that bundle's descriptions for the same pictures with the new workspace's, which could be empty. The automatic save after a batch never writes into an existing bundle; it uses the first free name. Cancel or Escape at the question saves nothing. One guard covers every save: `gui_workspace_to_bundle` takes a required `existing="refuse"|"replace"` and raises `BundleExistsError` rather than write into an existing bundle unasked, and `Workspace.bundle_path` is the one rule for where a name lands. Assigning a different workspace to the window clears `workspace_file`, so Load Directory over an open workspace no longer saves the new pictures into the old bundle. (`bundle_exists`, `unused_bundle_name`, `bundle_path_for` in `workspace_manager.py`.)
+- `idt describe --showgui` on a folder that already has a workspace in the workspace root opens that workspace and continues it, as `idt describe` does, instead of starting a new one and describing everything again. A workspace of the same name made for a different folder isn't resumed; paths are compared resolved and, on Windows and macOS, case-folded. The start-up runs as one sequence (`open_and_autostart`), since `load_workspace` pumps queued CallAfters while it reads, and an interrupted batch's "Resume?" question is skipped because the autostart describes the rest. A workspace that keeps copies doesn't pick up pictures added to the folder since (#542). (`existing_bundle_for_source`.)
+- Help, About is a read-only multi-line text box named "About ImageDescriber", not a wxHtmlWindow, which exposed only its name: JAWS read just the name and version, NVDA a cut-off scrap.
+
+**Dependencies (#525):** requirements raised to pillow-heif >= 1.9.0, openai >= 3.60.0, anthropic >= 2.14.0. The 4.9.2 builds installed pillow-heif 1.9.0, openai 3.66.0 and anthropic 2.20.0.
 
 ## [4.9.1] - 2026-11-27
 
