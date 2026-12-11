@@ -69,8 +69,11 @@ _atexit.register(_shutil.rmtree, _SCRATCH_USER_CONFIG, True)
 import re as _re
 
 _GUI_SOURCE = _re.compile(
-    r"^\s*(?:import|from)\s+[\w.]*wx\b"          # import wx, from imagedescriber_wx ...
-    r"|importorskip\(\s*['\"][\w.]*wx['\"]"      # pytest.importorskip("wx"), ("chat_app_wx")
+    # import wx, from imagedescriber_wx, from shared.wx_common, from x import y_wx ...
+    r"^\s*(?:import|from)\s+[\w.]*wx(?:_\w+)?\b"
+    r"|^\s*from\s+[\w.]+\s+import\s+[^\n]*\b\w*_wx\b"
+    # pytest.importorskip("wx"), ("chat_app_wx"), ("shared.wx_common")
+    r"|importorskip\(\s*['\"][\w.]*wx(?:_\w+)?['\"]"
     r"|wx\.App\(|ImageDescriberFrame\(",
     _re.MULTILINE,
 )

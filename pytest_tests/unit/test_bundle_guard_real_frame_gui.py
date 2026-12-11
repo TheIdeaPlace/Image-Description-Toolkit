@@ -55,12 +55,13 @@ def _jpeg(path: Path):
     Image.new("RGB", (16, 16), (90, 30, 30)).save(path, "JPEG")
 
 
-def _described_bundle(root: Path, src: Path, text: str) -> Path:
+def _described_bundle(root: Path, src: Path, text: str, **item_fields) -> Path:
     """A saved workspace for ``src`` with ``text`` as a.jpg's description."""
     from idt_core.gui_bridge import gui_workspace_to_bundle
     photo = src / "a.jpg"
     ws = gui_workspace_to_bundle(
         {"directory_paths": [str(src)], "items": {str(photo): {
+            **item_fields,
             "file_path": str(photo), "item_type": "image", "descriptions": [{
                 "id": "1", "text": text, "model": "m", "prompt_style": "narrative",
                 "created": "2026-12-11T10:00:00", "provider": "ollama"}]}}},
@@ -138,20 +139,61 @@ def test_showgui_resume_opens_the_workspace_then_adds_new_pictures_then_starts(
 
 
 def test_showgui_resume_skips_the_interrupted_batch_question(frame, tmp_path, monkeypatch):
+    import imagedescriber_wx
     from idt_core.workspace import Workspace
     src = tmp_path / "Pics"
     _jpeg(src / "a.jpg")
-    bundle = _described_bundle(tmp_path / "idt", src, "A red door.")
+    # A picture still pending from the interrupted run, so the question would be asked.
+    bundle = _described_bundle(tmp_path / "idt", src, "A red door.",
+                               processing_state="pending", batch_queue_position=0)
     ws = Workspace.open(bundle)
-    ws.batch_state = {"provider": "ollama", "model": "m", "paused_at_index": 0}
+    ws.batch_state = {"provider": "ollama", "model": "m", "paused_at_index": 0,
+                      "total_queued": 1}
     ws.save_manifest()
 
+    asked = []
+    # Record rather than fail: an exception raised inside a wx callback is swallowed.
+    monkeypatch.setattr(imagedescriber_wx, "ask_yes_no",
+                        lambda *a, **k: asked.append(a) or False)
     monkeypatch.setattr(frame, "autostart_batch", lambda **k: None)
-    monkeypatch.setattr(wx, "MessageDialog",
-                        lambda *a, **k: pytest.fail("asked to resume the old batch"))
     frame.open_and_autostart(src, (bundle, False))
     _settle(frame)
+    assert asked == [], "an autostart doesn't stop to ask about the old batch"
     assert getattr(frame, "_skip_resume_prompt", False) is False, "the skip is used up"
+
+
+def test_without_an_autostart_the_interrupted_batch_question_is_still_asked(
+        frame, tmp_path, monkeypatch):
+    """The control for the test above: the same workspace opened by hand asks."""
+    import imagedescriber_wx
+    from idt_core.workspace import Workspace
+    src = tmp_path / "Pics"
+    _jpeg(src / "a.jpg")
+    bundle = _described_bundle(tmp_path / "idt", src, "A red door.",
+                               processing_state="pending", batch_queue_position=0)
+    ws = Workspace.open(bundle)
+    ws.batch_state = {"provider": "ollama", "model": "m", "paused_at_index": 0,
+                      "total_queued": 1}
+    ws.save_manifest()
+
+    asked = []
+    monkeypatch.setattr(imagedescriber_wx, "ask_yes_no",
+                        lambda *a, **k: asked.append(a) or False)
+    frame.load_workspace(bundle)
+    _settle(frame)
+    assert len(asked) == 1
+
+
+def test_resume_scans_subfolders_as_idt_describe_does(frame, tmp_path, monkeypatch):
+    src = tmp_path / "Pics"
+    _jpeg(src / "a.jpg")
+    bundle = _described_bundle(tmp_path / "idt", src, "A red door.")
+    _jpeg(src / "Day2" / "c.jpg")             # added in a subfolder since
+
+    monkeypatch.setattr(frame, "autostart_batch", lambda **k: None)
+    frame.open_and_autostart(src, (bundle, False))
+    _settle(frame)
+    assert _image_paths(frame) == ["a.jpg", "c.jpg"]
 
 
 def test_a_save_refused_on_the_worker_thread_reports_once_and_changes_nothing(

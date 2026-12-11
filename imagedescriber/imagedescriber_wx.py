@@ -4125,7 +4125,12 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
                 logger.info(f"Resuming {bundle}; it keeps copies, so new pictures in "
                             f"{source} aren't added")
             else:
-                self.load_directory(source, append=True)
+                # With subfolders unless the workspace says otherwise: idt describe
+                # records its folder as recursive, and a plain scan would also save it
+                # back as not.
+                recursive = getattr(self.workspace, "directory_scan_recursive", {}).get(
+                    str(source), True)
+                self.load_directory(source, recursive=recursive, append=True)
         else:
             self.load_directory(source)
         self.autostart_batch(**autostart)
