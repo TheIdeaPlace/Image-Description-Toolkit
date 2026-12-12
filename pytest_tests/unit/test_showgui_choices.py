@@ -283,7 +283,8 @@ def test_a_save_from_imagedescriber_records_whether_it_geocoded(blank):
     record_described_with(blank, [_desc("ollama", "moondream:latest", geocode=False)])
     assert (blank.geocode_enabled, blank.geocode_known) == (False, True)
     blank.save_manifest()
-    assert Workspace.open(blank.path).geocode_known is True
+    reopened = Workspace.open(blank.path)
+    assert reopened.geocode_known is True
 
 
 def test_an_older_workspace_leaves_geocoding_to_imagedescriber(root, trip, monkeypatch):
