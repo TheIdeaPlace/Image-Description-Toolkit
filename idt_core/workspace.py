@@ -44,16 +44,20 @@ def _now() -> str:
 
 
 _LEADING_BLANK_LINES = re.compile(r"^(?:[ \t]*\r?\n)+")
+#: One space before the first word, as moondream opens every answer: " The image shows".
+#: Only one, so an indented code block or text picture (two or more) is kept as it is.
+_ONE_LEADING_SPACE = re.compile(r"^ (?=\S)")
 
 
 def tidy_description_text(text):
-    """``text`` without the blank lines some models open with, or trailing
-    whitespace (#424). Leading spaces on the first real line are kept, so an
-    indented code block or text picture is not changed. Non-strings pass
-    through unchanged."""
+    """``text`` without the blank lines some models open with, a single space before
+    the first word, or trailing whitespace (#424; the space was read out before every
+    description without a place name in 4.9.2 testing). Deeper indentation on the first
+    real line is kept, so an indented code block or text picture is not changed.
+    Non-strings pass through unchanged."""
     if not isinstance(text, str):
         return text
-    return _LEADING_BLANK_LINES.sub("", text).rstrip()
+    return _ONE_LEADING_SPACE.sub("", _LEADING_BLANK_LINES.sub("", text)).rstrip()
 
 
 def _atomic_write_text(path: Path, text: str) -> None:
@@ -713,8 +717,11 @@ class Workspace:
         self.defaults.prompt_name = prompt_name
         self.defaults.prompt_text = prompt_text or ""
 
-    def record_described_with(self, provider: str, model: Optional[str]) -> None:
-        """Record the provider and model of a run that wrote descriptions.
+    def record_described_with(self, provider: str, model: Optional[str],
+                              geocode: Optional[bool] = None) -> None:
+        """Record the provider and model of a run that wrote descriptions, and whether it
+        geocoded when that's known (ImageDescriber's descriptions say; the command line
+        records its own setting before the run).
 
         has_any_descriptions means exactly that a run's provider and model are recorded
         here: it's how the command line knows to carry on with them rather than its
@@ -730,6 +737,8 @@ class Workspace:
         self.defaults.provider = capabilities_for(provider).provider
         if model:
             self.defaults.model = model
+        if geocode is not None:
+            self.geocode_enabled = bool(geocode)
 
     # ----- manifest ----- #
     def save_manifest(self) -> None:

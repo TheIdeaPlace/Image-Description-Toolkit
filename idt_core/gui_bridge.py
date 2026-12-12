@@ -235,11 +235,12 @@ def record_described_with(ws: Workspace, descriptions) -> None:
             # style it asked for in prompt_fallback_from: that's the prompt chosen.
             metadata = get("metadata") or {}
             prompt = metadata.get("prompt_fallback_from") or get("prompt_style") or ""
-            newest = (when, provider, get("model") or "", prompt, get("custom_prompt") or "")
+            newest = (when, provider, get("model") or "", prompt, get("custom_prompt") or "",
+                      metadata.get("geocode"))       # None for descriptions before 4.9.2
     if newest:
-        _, provider, model, prompt_name, prompt_text = newest
+        _, provider, model, prompt_name, prompt_text, geocode = newest
         ws.record_prompt(provider, prompt_name, prompt_text)
-        ws.record_described_with(provider, model)
+        ws.record_described_with(provider, model, geocode=geocode)
 
 
 def _newest_with_text(descriptions: list) -> Optional[dict]:
@@ -271,6 +272,42 @@ def _image_descriptions(items: dict):
         yield from item.get("descriptions") or []
 
 
+def _norm_path(p) -> str:
+    return os.path.normcase(os.path.abspath(str(p))) if p else ""
+
+
+def merged_descriptions(workspace_dict: dict, target: Path) -> dict:
+    """For each picture this GUI workspace shares with the saved workspace at ``target``,
+    the descriptions saving into it should leave: the saved ones, each replaced by this
+    workspace's copy where it has the same one (an edit), then this workspace's new ones.
+    None is removed. Keyed like ``workspace_dict["items"]``; pictures it doesn't share,
+    and chats, aren't in it.
+
+    ImageDescriber applies this to the open workspace before saving with "merge" too, so a
+    later Ctrl+S, which writes the window's descriptions, keeps the saved ones as well.
+    """
+    ws = Workspace.open(target)
+    saved = {}
+    for wi in ws.items():
+        descs = [_ws_desc_to_gui(d) for d in wi.descriptions]
+        for path in (ws.image_path(wi), wi.source_path):
+            if path:
+                saved[_norm_path(path)] = descs
+    out = {}
+    for key, item in (workspace_dict.get("items") or {}).items():
+        if item.get("item_type", "image") == _CHAT_TYPE or str(key).startswith("chat:"):
+            continue
+        before = saved.get(_norm_path(item.get("file_path") or key))
+        if not before:
+            continue
+        mine = list(item.get("descriptions") or [])
+        mine_by_id = {d.get("id"): d for d in mine if d.get("id")}
+        kept = [mine_by_id.pop(d.get("id"), d) if d.get("id") else d for d in before]
+        kept_ids = {d.get("id") for d in kept if d.get("id")}
+        out[key] = kept + [d for d in mine if not d.get("id") or d.get("id") not in kept_ids]
+    return out
+
+
 def gui_workspace_to_bundle(workspace_dict: dict, dest: Path,
                             copy_images: bool = True,
                             progress: Optional[Callable[[int, int, str], None]] = None,
@@ -287,30 +324,46 @@ def gui_workspace_to_bundle(workspace_dict: dict, dest: Path,
         existing: What to do if a bundle is already at ``dest``. Every caller must say:
             "refuse" raises BundleExistsError (a new workspace never lands in another
             one), and "replace" writes into it (only after the person confirmed, or when
-            it's the open workspace's own bundle). This is the one guard against a save
+            it's the open workspace's own bundle), and "merge" saves into another
+            workspace the person said Yes to: it adds this workspace's descriptions and
+            folders to that one's and removes none. This is the one guard against a save
             silently erasing another workspace's descriptions (4.9.2 acceptance testing):
             it sits here so every save path has it, including ones added later.
     """
-    if existing not in ("refuse", "replace"):
-        raise ValueError(f'existing must be "refuse" or "replace", not {existing!r}')
+    if existing not in ("refuse", "replace", "merge"):
+        raise ValueError(f'existing must be "refuse", "replace" or "merge", not {existing!r}')
     target = Workspace.bundle_path(dest)
     if existing == "refuse" and target.exists():
         raise BundleExistsError(f"A workspace already exists at {target}")
+    merging = existing == "merge" and Workspace.is_bundle(target)
+    items = workspace_dict.get("items") or {}
+    if merging:
+        # Yes to "Save into it?" from a workspace without descriptions used to blank the
+        # other's descriptions of the same pictures, an edited one included (4.9.2
+        # acceptance testing). Now nothing it has is removed.
+        merged = merged_descriptions(workspace_dict, target)
+        items = {key: ({**item, "descriptions": merged[key]} if key in merged else item)
+                 for key, item in items.items()}
     ws = Workspace.open(dest)
 
-    # Record this bundle's copy character so it round-trips and matches the CLI.
-    ws.copy_originals = bool(copy_images)
+    # Record this bundle's copy character so it round-trips and matches the CLI. A
+    # merge keeps the other workspace's: its pictures are already stored its way.
+    if not merging:
+        ws.copy_originals = bool(copy_images)
 
     # Top-level manifest mapping
     dir_paths = workspace_dict.get("directory_paths") or []
     scan_recursive = workspace_dict.get("directory_scan_recursive") or {}
-    ws.sources = [
+    sources = [
         {"path": p, "recursive": bool(scan_recursive.get(p, True))}
         for p in dir_paths
     ]
+    if merging:
+        mine = {_norm_path(s["path"]) for s in sources}
+        sources = [s for s in (ws.sources or []) if _norm_path(s.get("path", "")) not in mine] + sources
+    ws.sources = sources
     ws.batch_state = workspace_dict.get("batch_state")
     ws.cached_ollama_models = workspace_dict.get("cached_ollama_models")
-    items = workspace_dict.get("items") or {}
     record_described_with(ws, _image_descriptions(items))
     ws.save_manifest()
 

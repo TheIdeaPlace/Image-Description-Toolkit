@@ -258,3 +258,73 @@ def test_the_checkpointer_records_only_a_picture_whose_newest_can_carry_on():
     blank_text = _desc("openai", "gpt-5-mini", created="2026-12-12T10:00:00", text=" ")
     assert _newest_with_text([older, newer, blank_text]) is newer
     assert _newest_with_text([]) is None
+
+
+# ----- geocoding is carried on with the model (4.9.2 build 4) ----- #
+
+@pytest.mark.parametrize("given, recorded, described, expected", [
+    (True, False, True, True), (False, True, True, False),      # what's typed wins
+    (None, True, True, True), (None, False, True, False),       # else the workspace's
+    (None, True, False, False),                                 # once it has descriptions
+])
+def test_geocoding_resolves_like_the_model(blank, given, recorded, described, expected):
+    blank.geocode_enabled, blank.has_any_descriptions = recorded, described
+    assert cli_main._resolve_geocode(_args(geocode=given), blank) is expected
+
+
+def test_a_save_from_imagedescriber_records_whether_it_geocoded(blank):
+    from idt_core.gui_bridge import record_described_with
+    record_described_with(blank, [_desc("ollama", "moondream:latest", geocode=True)])
+    assert blank.geocode_enabled is True
+    record_described_with(blank, [_desc("ollama", "moondream:latest", geocode=False)])
+    assert blank.geocode_enabled is False
+    record_described_with(blank, [_desc("ollama", "moondream:latest")])   # before 4.9.2
+    assert blank.geocode_enabled is False, "unknown leaves it as it was"
+
+
+@pytest.mark.parametrize("recorded, flag", [(True, "--geocode"), (False, "--no-geocode")])
+def test_showgui_passes_the_workspaces_geocoding_on(root, trip, monkeypatch, recorded, flag):
+    ws = Workspace.open(_described(root, trip).path)
+    ws.geocode_enabled = recorded
+    ws.save_manifest()
+    ran = []
+    monkeypatch.setattr(cli_main, "_resolve_gui_launch", lambda: ["ImageDescriber"])
+    import subprocess
+    monkeypatch.setattr(subprocess, "run", lambda cmd, *a, **k: ran.append(cmd)
+                        or SimpleNamespace(returncode=0))
+    with pytest.raises(SystemExit):
+        cli_main._launch_gui_describe(trip, cli_main._showgui_choices(trip, _args(geocode=None)))
+    assert flag in ran[0]
+    assert ({"--geocode", "--no-geocode"} - {flag}).isdisjoint(ran[0])
+
+
+def test_without_a_workspace_imagedescribers_own_geocoding_applies(root, trip, monkeypatch):
+    ran = []
+    monkeypatch.setattr(cli_main, "_resolve_gui_launch", lambda: ["ImageDescriber"])
+    import subprocess
+    monkeypatch.setattr(subprocess, "run", lambda cmd, *a, **k: ran.append(cmd)
+                        or SimpleNamespace(returncode=0))
+    with pytest.raises(SystemExit):
+        cli_main._launch_gui_describe(trip, cli_main._showgui_choices(trip, _args(geocode=None)))
+    assert "--geocode" not in ran[0] and "--no-geocode" not in ran[0]
+
+
+def test_the_command_line_takes_no_geocode():
+    parser = cli_main.build_parser()
+    ns = parser.parse_args(["describe", "x", "--no-geocode"])
+    assert ns.geocode is False
+    assert parser.parse_args(["describe", "x"]).geocode is None
+
+
+# ----- one space before the first word is dropped ----- #
+
+@pytest.mark.parametrize("raw, tidy", [
+    (" The image depicts a door.", "The image depicts a door."),
+    ("\n\n The image depicts a door.  ", "The image depicts a door."),
+    ("    indented code", "    indented code"),        # deeper indentation kept (#424)
+    ("  two spaces kept", "  two spaces kept"),
+    (" ", ""),
+])
+def test_one_space_before_the_first_word_is_dropped(raw, tidy):
+    from idt_core.workspace import tidy_description_text
+    assert tidy_description_text(raw) == tidy

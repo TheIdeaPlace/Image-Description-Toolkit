@@ -33,7 +33,14 @@
 - "Save before closing?": Yes, then Cancel or Escape in the save window, or a save that fails, no longer goes on to close, open or start a workspace or a chat and lose the unsaved work. `confirm_unsaved_changes` goes on only if the save happened; `_save_bundle` and `on_save_workspace` return whether it saved.
 - Process Current Image shows the same save message as the other processing commands, naming the real workspace folder (`_ask_before_choosing_bundle`, one copy). It has Yes, No and Cancel, so Escape backs out as No does; a Yes/No box on Windows ignores Escape.
 
-**Dependencies (#525):** requirements raised to pillow-heif >= 1.9.0, openai >= 3.60.0, anthropic >= 2.14.0. The 4.9.2 builds installed pillow-heif 1.9.0, openai 3.66.0 and anthropic 2.20.0.
+**Fixes from the fourth round of 4.9.2 acceptance testing**
+- Yes to "Save into it?" merges (`existing="merge"`, `merged_descriptions`): it keeps the other workspace's descriptions, takes this workspace's copy of one with the same id (an edit), adds its new ones, and adds its folders to the manifest's sources. The window takes the merged descriptions before saving, so a later Ctrl+S keeps them. Saving onto the open workspace's own bundle stays `"replace"`. The question reads "Its descriptions of the same pictures will be added to; none are removed."
+- A failed save is reported once the progress window has closed (`_report_save_error`, which waits on `_progress_pump_depth`), on the main window, and focus goes back to where it was when the progress window opened, else the image tree. Shown from the save thread with the progress window up, it left focus on the bare frame. The text is plain (`_save_error_text`): "Couldn't save Trip.idtw. Windows denied access to the workspace folder; check it isn't read-only." for access denied, otherwise "Couldn't save Trip.idtw: <one-line reason>."
+- Processing Options: the AI Model tab is `A&I Model`; Alt+A belonged to the stock Apply button too. `test_mnemonics.py` now counts stock Apply and Help buttons. Apply shows no "Applied" box.
+- Geocoding is carried on like the model. ImageDescriber records `geocode` in each description's metadata, the one writer records it as `geocode_enabled`, and `--geocode` is now three-way with a new `--no-geocode` (`_resolve_geocode`) in `idt describe`, `idt watch` and ImageDescriber's `--autostart`. Without either, `autostart_batch` uses Processing Options' setting and no longer writes False into it.
+- `tidy_description_text` drops a single space before the first word (moondream opens with one); deeper indentation is kept (#424).
+
+**Dependencies (#525):** requirements raised to pillow-heif >= 1.9.0, openai >= 3.60.0, anthropic >= 2.14.0. CI installs the newest versions those allow (build 4 had openai 3.68.0, anthropic 2.20.0 and pillow-heif 1.9.0).
 
 ## [4.9.1] - 2026-11-27
 

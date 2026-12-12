@@ -79,7 +79,9 @@ def _install_dialogs(monkeypatch, script):
 def _gui_dict(photo: Path, description: str = "") -> dict:
     descriptions = []
     if description:
-        descriptions = [{"id": "1", "text": description, "model": "m", "prompt_style": "narrative",
+        # Each description its own id, as real ones have (a timestamp).
+        descriptions = [{"id": description, "text": description, "model": "m",
+                         "prompt_style": "narrative",
                          "created": "2026-12-11T10:00:00", "provider": "ollama"}]
     return {"directory_paths": [str(photo.parent)], "items": {str(photo): {
         "file_path": str(photo), "item_type": "image", "descriptions": descriptions}}}
@@ -90,7 +92,8 @@ def _frame(photo: Path, root: Path, monkeypatch, description: str = ""):
     monkeypatch.setattr(imagedescriber_wx, "get_default_workspaces_root", lambda: root)
     frame = SimpleNamespace(
         workspace=SimpleNamespace(directory_paths=[str(photo.parent)],
-                                  to_dict=lambda: _gui_dict(photo, description)),
+                                  to_dict=lambda: _gui_dict(photo, description),
+                                  items={str(photo): SimpleNamespace(descriptions=[])}),
         workspace_file=None,
         _checkpointer=SimpleNamespace(snapshot_seq=lambda: 0),
         _resolve_copy_originals=lambda: False,
@@ -158,15 +161,24 @@ def test_cancel_or_escape_at_the_question_saves_nothing(earlier, photo, monkeypa
     assert frame.workspace_file is None
 
 
-def test_yes_replaces_it(earlier, photo, monkeypatch):
+@pytest.mark.parametrize("mine", ["A blue door.", ""])
+def test_yes_saves_into_it_and_removes_nothing(earlier, photo, monkeypatch, mine):
+    """4.9.2 build 4: Yes from a workspace with no descriptions blanked the other's. Now
+    its description is kept, this one's is added, and the window gets both, so a later
+    Ctrl+S doesn't drop it after all."""
     script = _Script(earlier, names=[None], answers=[wx.ID_YES])
     _install_dialogs(monkeypatch, script)
-    frame = _frame(photo, earlier, monkeypatch, description="A blue door.")
+    frame = _frame(photo, earlier, monkeypatch, description=mine)
 
     assert Frame._prompt_and_create_bundle(frame) is True
 
-    assert "A blue door." in _description_in(earlier / "Pics.idtw")
+    saved = _description_in(earlier / "Pics.idtw")
+    assert "A red door." in saved
+    assert (mine in saved) if mine else True
     assert sorted(p.name for p in earlier.iterdir()) == ["Pics.idtw"]
+    in_window = [d.text for d in frame.workspace.items[str(photo)].descriptions]
+    assert "A red door." in in_window
+    assert "added to; none are removed" in script.questions[0]
 
 
 def test_a_typed_name_that_is_also_taken_is_asked_about_too(earlier, photo, monkeypatch):

@@ -27,13 +27,63 @@ from imagedescriber.workspace_manager import (  # noqa: E402
 pytestmark = pytest.mark.unit
 
 
-def _gui_dict(photo: Path, description: str = "") -> dict:
+def _gui_dict(photo: Path, description: str = "", desc_id: str = "") -> dict:
     descriptions = []
     if description:
-        descriptions = [{"id": "1", "text": description, "model": "m", "prompt_style": "narrative",
+        # Each description its own id unless the test says otherwise (an edit keeps its id).
+        descriptions = [{"id": desc_id or description, "text": description, "model": "m",
+                         "prompt_style": "narrative",
                          "created": "2026-12-11T10:00:00", "provider": "ollama"}]
     return {"directory_paths": [str(photo.parent)], "items": {str(photo): {
         "file_path": str(photo), "item_type": "image", "descriptions": descriptions}}}
+
+
+# ----- "merge": Yes to "Save into it?" adds and removes nothing ----- #
+
+def test_merge_keeps_what_was_there_and_adds_this_workspaces(tmp_path, photo):
+    root = tmp_path / "idt"
+    gui_workspace_to_bundle(_gui_dict(photo, "A red door."), root / "Pics", copy_images=False,
+                            existing="refuse")
+    gui_workspace_to_bundle(_gui_dict(photo), root / "Pics", copy_images=False,
+                            existing="merge")
+    assert "A red door." in _description_in(root / "Pics.idtw"), "an empty save blanks nothing"
+    gui_workspace_to_bundle(_gui_dict(photo, "A blue door."), root / "Pics", copy_images=False,
+                            existing="merge")
+    saved = _description_in(root / "Pics.idtw")
+    assert "A red door." in saved and "A blue door." in saved
+
+
+def test_merge_takes_an_edited_description(tmp_path, photo):
+    root = tmp_path / "idt"
+    gui_workspace_to_bundle(_gui_dict(photo, "A red door.", desc_id="d1"), root / "Pics",
+                            copy_images=False, existing="refuse")
+    gui_workspace_to_bundle(_gui_dict(photo, "A red door, ajar.", desc_id="d1"), root / "Pics",
+                            copy_images=False, existing="merge")
+    saved = _description_in(root / "Pics.idtw")
+    assert "A red door, ajar." in saved and '"A red door."' not in saved
+
+
+def test_merge_keeps_both_workspaces_folders(tmp_path, photo):
+    root = tmp_path / "idt"
+    other = tmp_path / "Other" / "b.jpg"
+    other.parent.mkdir()
+    other.write_bytes(b"\xff\xd8\xff\xd9")
+    gui_workspace_to_bundle(_gui_dict(other, "A cat."), root / "Pics", copy_images=False,
+                            existing="refuse")
+    ws = gui_workspace_to_bundle(_gui_dict(photo, "A dog."), root / "Pics", copy_images=False,
+                                 existing="merge")
+    folders = {Path(s["path"]).name for s in Workspace.open(ws.path).sources}
+    assert folders == {"Other", "Pics"}
+
+
+def test_replace_still_writes_this_workspaces_descriptions(tmp_path, photo):
+    """The open workspace saved onto its own bundle: a deleted description stays deleted."""
+    root = tmp_path / "idt"
+    gui_workspace_to_bundle(_gui_dict(photo, "A red door."), root / "Pics", copy_images=False,
+                            existing="refuse")
+    gui_workspace_to_bundle(_gui_dict(photo), root / "Pics", copy_images=False,
+                            existing="replace")
+    assert "A red door." not in _description_in(root / "Pics.idtw")
 
 
 @pytest.fixture
