@@ -626,6 +626,44 @@ class Workspace:
         return Path(os.path.abspath(path))
 
     @classmethod
+    def for_source(cls, workspace_root: Path, source: Path) -> Optional["Workspace"]:
+        """The saved workspace in ``workspace_root`` that already describes ``source``, or
+        None. It's the one named for the folder (where `idt describe` keeps it) whose
+        sources include the folder; one of the same name made for another folder isn't it.
+
+        `idt describe --showgui` uses this both to choose the provider and model, as
+        `idt describe` does, and to open the workspace in ImageDescriber, so the two can't
+        disagree about which workspace is meant."""
+        import sys as _sys
+
+        source = Path(source)
+        if not source.name:
+            return None
+        candidate = cls.bundle_path(Path(workspace_root) / source.name)
+        if not cls.is_bundle(candidate):
+            return None
+        try:
+            ws = cls.open(candidate)
+        except Exception:                                           # noqa: BLE001
+            return None
+
+        def norm(p) -> str:
+            # Resolved, as the CLI and the GUI store source paths, and case-folded where
+            # the file system usually ignores case (Windows, and macOS, where normcase
+            # doesn't fold it).
+            try:
+                text = str(Path(p).resolve())
+            except OSError:
+                text = os.path.abspath(str(p))
+            text = os.path.normcase(text).rstrip("\\/")
+            return text.casefold() if _sys.platform in ("win32", "darwin") else text
+
+        wanted = norm(source)
+        if not any(norm(s.get("path", "")) == wanted for s in (ws.sources or []) if s.get("path")):
+            return None
+        return ws
+
+    @classmethod
     def open(cls, path: Path) -> "Workspace":
         """Open an existing bundle, or create one if it does not exist yet."""
         path = cls.bundle_path(path)

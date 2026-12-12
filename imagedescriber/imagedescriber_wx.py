@@ -4108,6 +4108,11 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         review). Each step here returns only once it's done.
 
         ``resume`` is ``(bundle, copies_originals)`` from existing_bundle_for_source.
+
+        It scans subfolders, as `idt describe` always does, whatever Load Directory
+        recorded for the workspace: keeping to a workspace made with "Search
+        subdirectories" off missed new photos in subfolders that `idt describe` picked
+        up (4.9.2 acceptance testing).
         """
         if resume:
             bundle, copies_originals = resume
@@ -4125,14 +4130,9 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
                 logger.info(f"Resuming {bundle}; it keeps copies, so new pictures in "
                             f"{source} aren't added")
             else:
-                # With subfolders unless the workspace says otherwise: idt describe
-                # records its folder as recursive, and a plain scan would also save it
-                # back as not.
-                recursive = getattr(self.workspace, "directory_scan_recursive", {}).get(
-                    str(source), True)
-                self.load_directory(source, recursive=recursive, append=True)
+                self.load_directory(source, recursive=True, append=True)
         else:
-            self.load_directory(source)
+            self.load_directory(source, recursive=True)
         self.autostart_batch(**autostart)
 
     def on_process_all(self, event, skip_existing: bool = True, preset_options: Optional[dict] = None,
@@ -4204,19 +4204,7 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
                 # CRITICAL: Must Raise() before showing modal dialogs — without it the dialog
                 # can appear hidden behind the main window and block all further UI actions.
                 self.Raise()
-                # Names the folder the next dialog opens on. The old text said the bundle goes
-                # "next to your images", which it never does (found in 4.9.2 acceptance testing).
-                result = wx.MessageBox(
-                    "Before processing, choose where to save the workspace bundle (.idtw). "
-                    "ImageDescriber and the idt command line both use it.\n\n"
-                    f"The next window starts in {get_default_workspaces_root()}.\n\n"
-                    "Continue?",
-                    "Save Workspace Bundle",
-                    wx.YES_NO | wx.ICON_QUESTION,
-                    self
-                )
-
-                if result != wx.YES:
+                if not self._ask_before_choosing_bundle():
                     return
 
                 if not self._prompt_and_create_bundle("Save Workspace Bundle"):
@@ -4770,16 +4758,7 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         # ~/Documents/idt rather than auto-saving next to the source images.
         if not self.workspace_file or is_untitled_workspace(self.workspace_file.stem):
             self.Raise()
-            result = wx.MessageBox(
-                "Before processing, please choose where to save the workspace bundle.\n\n"
-                "A .idtw workspace bundle will be created in ~/Documents/idt so that "
-                "both ImageDescriber and the idt CLI can share the same results.\n\n"
-                "Continue?",
-                "Save Workspace Bundle",
-                wx.YES_NO | wx.ICON_QUESTION,
-                self
-            )
-            if result != wx.YES:
+            if not self._ask_before_choosing_bundle():
                 return
             if not self._prompt_and_create_bundle("Save Workspace Bundle"):
                 return
@@ -5692,8 +5671,11 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         """Save workspace to a new bundle location."""
         self._prompt_and_create_bundle("Save Workspace As")
 
-    def on_save_workspace(self, event):
-        """Save workspace to its current bundle, or prompt for location if unsaved."""
+    def on_save_workspace(self, event) -> bool:
+        """Save workspace to its current bundle, or prompt for location if unsaved.
+
+        Returns False when no save happened (the save window was cancelled, or saving
+        failed), so "Save before closing?" doesn't go on to close."""
         if self.workspace_file:
             # Writes one sidecar per item — slow enough on a large workspace to
             # look hung, so run it with the progress dialog like the other paths.
@@ -5713,14 +5695,14 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
                 # Nothing to write but the manifest: quick, so no progress dialog
                 # (one with a total of 0 reads as "unknown" to a screen reader).
                 self._save_bundle(ws_dict=ws_dict, snap_seq=snap_seq)
-                return
+                return True
             self._run_with_progress(
                 "Saving workspace", total,
                 lambda cb: self._save_bundle(progress=cb, ws_dict=ws_dict,
                                              snap_seq=snap_seq),
             )
-        else:
-            self._prompt_and_create_bundle("Save Workspace")
+            return True
+        return bool(self._prompt_and_create_bundle("Save Workspace"))
 
     # ---- Saving only what changed -------------------------------------------
     #
@@ -5807,26 +5789,17 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
                 ws.cached_ollama_models = self.cached_ollama_models
                 ws.modified = self.workspace.modified
 
-                # Reflect whether any item in the workspace has a description.
-                ws.has_any_descriptions = any(
-                    item.descriptions
+                # Whether it has descriptions, and the provider, model and prompt of the
+                # newest one, as `idt describe` records them. Before, only a batch still in
+                # progress (batch_state) set the model, so a finished workspace kept the
+                # default and `idt describe --showgui` asked for a model the PC didn't have.
+                from idt_core.gui_bridge import record_described_with
+                record_described_with(ws, (
+                    d
                     for item in self.workspace.items.values()
                     if not getattr(item, 'file_path', '').startswith("chat:")
-                )
-
-                # Keep manifest defaults in sync with what was actually used in the
-                # most recent batch run (stored in batch_state).
-                batch_state = self.workspace.batch_state
-                if batch_state and batch_state.get("provider"):
-                    try:
-                        from idt_core.workspace import WorkspaceDefaults
-                        ws.defaults = WorkspaceDefaults(
-                            provider=batch_state.get("provider", ws.defaults.provider),
-                            model=batch_state.get("model", ws.defaults.model),
-                            prompt_name=batch_state.get("prompt_style", ws.defaults.prompt_name),
-                        )
-                    except Exception:
-                        pass
+                    for d in (item.descriptions or [])
+                ))
 
                 ws.save_manifest()
                 self._checkpointer.note_manifest(bundle_path)
@@ -6044,6 +6017,22 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
             logger.info(f"Auto-saved workspace bundle: {bundle.path}")
         except Exception as exc:
             logger.error(f"Auto-bundle save failed: {exc}", exc_info=True)
+
+    def _ask_before_choosing_bundle(self) -> bool:
+        """The message before the save window when processing an unsaved workspace: True
+        for Yes. One copy for every processing command. Process Current Image kept an
+        older one, which said "~/Documents/idt" whatever the workspace folder was, after
+        Process Undescribed Images was corrected (4.9.2 acceptance testing)."""
+        result = wx.MessageBox(
+            "Before processing, choose where to save the workspace bundle (.idtw). "
+            "ImageDescriber and the idt command line both use it.\n\n"
+            f"The next window starts in {get_default_workspaces_root()}.\n\n"
+            "Continue?",
+            "Save Workspace Bundle",
+            wx.YES_NO | wx.ICON_QUESTION,
+            self,
+        )
+        return result == wx.YES
 
     def _confirm_replace_bundle(self, name: str, parent_dir) -> str:
         """Ask before saving into a bundle that already exists, with No as the default.
@@ -11030,8 +11019,8 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
             event.Veto()
 
     def on_save(self, event):
-        """Wrapper for ModifiedStateMixin"""
-        self.on_save_workspace(event)
+        """Wrapper for ModifiedStateMixin: True if the workspace was saved."""
+        return self.on_save_workspace(event)
 
 
 def main():

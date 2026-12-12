@@ -366,7 +366,7 @@ Leave these out and IDT uses sensible defaults for the provider and model you pi
 | `--quiet, -q` | Off | Minimal output; in stdin mode, prints the image's full path, a tab, then the description |
 | `--stdin` | Off | Read image paths from stdin; the same as passing `-` as the source |
 | `--project DIR` | The folder that holds all the paths | In stdin mode, the folder the pictures are treated as belonging to, which names the workspace |
-| `--showgui` | Off | Run the describe in ImageDescriber instead of the console: it opens on the folder, starts the batch and shows the progress. Closing ImageDescriber ends the command. Takes a folder of pictures, not a workspace |
+| `--showgui` | Off | Run the describe in ImageDescriber instead of the console: it opens on the folder, starts the batch and shows the progress. Closing ImageDescriber ends the command. Takes a folder of pictures, not a workspace. If the folder already has a workspace in the workspace root, ImageDescriber opens it and carries on, as `idt describe` does: it adds new pictures, subfolders included, describes only what isn't described, and uses the workspace's provider, model and prompt unless you give them. A workspace that keeps copies of the pictures doesn't pick up new ones yet |
 
 **Output Control**
 
@@ -1190,6 +1190,18 @@ While a batch runs, the window title shows how far it has got, for example `42%,
 1. **File → New Workspace** creates an empty workspace named "Untitled".
 2. **File → Load Directory** adds a folder of images. Check **Add to existing workspace** to add a second folder without starting over.
 3. **File → Save Workspace As...** saves the bundle as `MyTrip.idtw` in the location you choose.
+
+**Saving under a name that's taken**
+
+If a workspace with that name is already in the folder you chose, ImageDescriber asks "Save into it?" before writing anything:
+
+- **No** (the default, so Enter picks it) asks for a name again, offering a free one such as `MyTrip (2)`.
+- **Yes** saves into the existing workspace. Its descriptions of the same pictures are replaced with this workspace's; pictures only it has are kept.
+- **Cancel** or Escape saves nothing.
+
+The automatic save after a batch never saves into an existing workspace; it takes the next free name. Loading a folder without **Add to existing workspace** starts a new, unsaved workspace, so its pictures are never saved into the one you had open.
+
+If you're asked "Save before closing?" and choose Yes, then cancel the save window, ImageDescriber stays open with your work.
 
 **Opening an existing workspace**
 

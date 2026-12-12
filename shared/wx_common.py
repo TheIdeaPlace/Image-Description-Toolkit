@@ -495,15 +495,18 @@ class ModifiedStateMixin:
         )
         
         if result == wx.ID_YES:
-            # Call save method if it exists
+            # Go on only if the save happened. Escape or Cancel in the save window, or a
+            # failed save, used to carry on anyway, so the close or open went ahead and
+            # the unsaved work was lost (4.9.2 acceptance testing). Notepad stops instead.
             if hasattr(self, 'on_save'):
-                self.on_save(None)
-                return True
+                saved = self.on_save(None)
             elif hasattr(self, 'save'):
-                self.save()
-                return True
+                saved = self.save()
             else:
                 return True
+            if saved is None:        # a handler that doesn't say: judge by the result
+                return not self.modified
+            return bool(saved)
         elif result == wx.ID_NO:
             return True
         else:  # CANCEL

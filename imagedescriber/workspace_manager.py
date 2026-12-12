@@ -104,33 +104,13 @@ def existing_bundle_for_source(workspace_root: Path, source: Path):
     of making "Trip (2)" and describing everything again. A bundle of the same name made for
     a different folder isn't resumed.
     """
+    # The rule itself is Workspace.for_source, shared with the command line.
     from idt_core.workspace import Workspace
-    import os
 
-    if not source.name:
+    ws = Workspace.for_source(workspace_root, Path(source))
+    if ws is None:
         return None
-    candidate = bundle_path_for(workspace_root, source.name)
-    if not Workspace.is_bundle(candidate):
-        return None
-    try:
-        ws = Workspace.open(candidate)
-    except Exception:                                               # noqa: BLE001
-        return None
-
-    def norm(p) -> str:
-        # Resolved, as the CLI and the GUI store source paths, and case-folded where the
-        # file system usually ignores case (Windows, and macOS, where normcase doesn't).
-        try:
-            text = str(Path(p).resolve())
-        except OSError:
-            text = os.path.abspath(str(p))
-        text = os.path.normcase(text).rstrip("\\/")
-        return text.casefold() if sys.platform in ("win32", "darwin") else text
-
-    wanted = norm(source)
-    if not any(norm(s.get("path", "")) == wanted for s in (ws.sources or []) if s.get("path")):
-        return None
-    return candidate, bool(ws.copy_originals)
+    return bundle_path_for(workspace_root, Path(source).name), bool(ws.copy_originals)
 
 
 def propose_workspace_name_from_url(url: str) -> str:

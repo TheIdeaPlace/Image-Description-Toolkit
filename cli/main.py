@@ -713,6 +713,42 @@ def _resolve_gui_launch() -> Optional[list]:
     return None
 
 
+def _gui_provider_name(name: str) -> str:
+    """ImageDescriber's name for a provider: the registry's ("claude", "windows-ai"),
+    where the command line says "anthropic". An unknown name is passed on as it is."""
+    from idt_core.providers.registry import capabilities_for
+
+    canonical = capabilities_for(name).provider
+    return name if canonical == "unknown" else canonical
+
+
+def _showgui_choices(source: Path, args):
+    """``args`` with the provider, model and prompt `idt describe` would use, for the
+    --showgui hand-off.
+
+    When the folder already has a described workspace, a plain `idt describe` carries on
+    with its provider, model and prompt unless they're given. --showgui passed on only what
+    was typed, so ImageDescriber fell back to its own default model, which may not be
+    installed: "model 'minicpm-v4.6' not found" in 4.9.2 acceptance testing. The same
+    rules as plain describe are used here, so the two can't differ. Without a described
+    workspace, ImageDescriber's own defaults apply, as before.
+    """
+    from idt_core.config import UserConfig
+    from idt_core.workspace import Workspace
+
+    user_cfg = UserConfig.load()
+    ws = Workspace.for_source(user_cfg.workspace_root_path(), source)
+    if ws is None or not ws.has_any_descriptions:
+        return args
+    chosen = argparse.Namespace(**vars(args))
+    chosen.provider, model = _choose_provider_and_model(args, ws, user_cfg)
+    chosen.model = model or getattr(args, "model", None)
+    if (_uses_prompt(chosen.provider) and not getattr(args, "prompt", None)
+            and not getattr(args, "prompt_text", None)):
+        chosen.prompt = _resolve_prompt(args, ws.defaults, chosen.provider)[0] or None
+    return chosen
+
+
 def _launch_gui_describe(source: Path, args) -> None:
     """Launch the GUI on *source*, auto-starting the batch with this run's options.
 
@@ -729,7 +765,7 @@ def _launch_gui_describe(source: Path, args) -> None:
 
     cmd = launch + [str(source), "--autostart"]
     if getattr(args, "provider", None):
-        cmd += ["--provider", args.provider]
+        cmd += ["--provider", _gui_provider_name(args.provider)]
     if getattr(args, "model", None):
         cmd += ["--model", args.model]
     if getattr(args, "prompt", None):
@@ -812,7 +848,7 @@ def cmd_describe(args):
                   "or open it in ImageDescriber and choose Process > Process "
                   "Undescribed Images (Entire Workspace).", file=sys.stderr)
             sys.exit(EXIT_USAGE)
-        _launch_gui_describe(source, args)
+        _launch_gui_describe(source, _showgui_choices(source, args))
         return
 
     # Allow passing a workspace bundle directly to resume an interrupted run.

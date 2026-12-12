@@ -202,6 +202,52 @@ class BundleExistsError(FileExistsError):
     the caller passes existing="replace" after the person confirmed."""
 
 
+def record_described_with(ws: Workspace, descriptions) -> None:
+    """Record on ``ws`` whether it has descriptions, and the provider, model and prompt of
+    the newest one, as `idt describe` records after a run.
+
+    ``descriptions`` are the image items' descriptions, as GUI dicts or ImageDescription
+    objects (chats left out). A save from ImageDescriber recorded neither, so `idt
+    describe` and `idt describe --showgui` on a workspace described only in ImageDescriber
+    fell back to the configured default model, which may not be installed: "model
+    'minicpm-v4.6' not found" in 4.9.2 acceptance testing. Descriptions from no known
+    provider (written by hand) don't count as the model.
+    """
+    from dataclasses import replace
+    from .providers.registry import capabilities_for
+
+    any_text = False
+    newest = None
+    for d in descriptions:
+        def get(key, _d=d):
+            return _d.get(key) if isinstance(_d, dict) else getattr(_d, key, None)
+        if not (get("text") or "").strip():
+            continue
+        any_text = True
+        provider = get("provider") or ""
+        if not provider or capabilities_for(provider).provider == "unknown":
+            continue
+        created = str(get("created") or "")
+        if newest is None or created >= newest[0]:
+            newest = (created, provider, get("model") or "", get("prompt_style") or "",
+                      get("custom_prompt") or "")
+    ws.has_any_descriptions = any_text
+    if newest:
+        _, provider, model, prompt_name, prompt_text = newest
+        ws.defaults = replace(ws.defaults, provider=provider,
+                              model=model or ws.defaults.model,
+                              prompt_name=prompt_name or ws.defaults.prompt_name,
+                              prompt_text=prompt_text)
+
+
+def _image_descriptions(items: dict):
+    """Every description of the image items in a GUI workspace dict."""
+    for key, item in items.items():
+        if item.get("item_type", "image") == _CHAT_TYPE or str(key).startswith("chat:"):
+            continue
+        yield from item.get("descriptions") or []
+
+
 def gui_workspace_to_bundle(workspace_dict: dict, dest: Path,
                             copy_images: bool = True,
                             progress: Optional[Callable[[int, int, str], None]] = None,
@@ -241,9 +287,10 @@ def gui_workspace_to_bundle(workspace_dict: dict, dest: Path,
     ]
     ws.batch_state = workspace_dict.get("batch_state")
     ws.cached_ollama_models = workspace_dict.get("cached_ollama_models")
+    items = workspace_dict.get("items") or {}
+    record_described_with(ws, _image_descriptions(items))
     ws.save_manifest()
 
-    items = workspace_dict.get("items") or {}
     total = len(items)
     for done, (key, item) in enumerate(items.items(), start=1):
         item_type = item.get("item_type", "image")
