@@ -242,6 +242,12 @@ def record_described_with(ws: Workspace, descriptions) -> None:
         ws.record_described_with(provider, model)
 
 
+def _newest_with_text(descriptions: list) -> Optional[dict]:
+    """The newest of one item's descriptions that has text, or None."""
+    with_text = [d for d in descriptions if (d.get("text") or "").strip()]
+    return max(with_text, key=lambda d: _when(d.get("created")), default=None)
+
+
 def _when(created) -> float:
     """A description's time as a timestamp, for finding the newest. The command line
     stamps UTC with an offset and ImageDescriber local time without one, so comparing the
@@ -818,8 +824,12 @@ class BundleCheckpointWriter:
             ws.batch_state = batch_state
             # Through the one writer, from this item's newest description: setting only the
             # flag left the factory defaults to be inherited if the app quit before its own
-            # save (4.9.2 review).
-            record_described_with(ws, gui_item.get("descriptions") or [])
+            # save (4.9.2 review). Only when that newest one is itself from a provider the
+            # command line runs: otherwise an older description of this one picture could
+            # put back a provider newer pictures have moved on from.
+            newest = _newest_with_text(gui_item.get("descriptions") or [])
+            if newest is not None:
+                record_described_with(ws, [newest])
             ws.save_manifest()
             self._since_manifest = 0
             self._last_manifest = time.monotonic()

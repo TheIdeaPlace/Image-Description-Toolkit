@@ -238,3 +238,23 @@ def test_imagedescriber_is_given_the_choice_in_its_own_names(root, trip, monkeyp
                                        ("ollama", "ollama"), ("bogus", "bogus")])
 def test_provider_names_for_imagedescriber(name, gui):
     assert cli_main._gui_provider_name(name) == gui
+
+
+def test_an_older_mlx_workspace_is_left_to_imagedescriber(root, trip):
+    """Saved as MLX by an earlier 4.9 ImageDescriber: --showgui opens it rather than stop
+    with "can't use 'mlx'"."""
+    ws = Workspace.open(_described(root, trip).path)
+    ws.defaults.provider, ws.defaults.model = "mlx", "some-mlx-model"
+    ws.has_any_descriptions = True
+    ws.save_manifest()
+    args = _args()
+    assert cli_main._showgui_choices(trip, args) is args
+
+
+def test_the_checkpointer_records_only_a_picture_whose_newest_can_carry_on():
+    from idt_core.gui_bridge import _newest_with_text
+    older = _desc("ollama", "moondream:latest", created="2026-12-10T10:00:00")
+    newer = _desc("mlx", "some-mlx-model", created="2026-12-11T10:00:00")
+    blank_text = _desc("openai", "gpt-5-mini", created="2026-12-12T10:00:00", text=" ")
+    assert _newest_with_text([older, newer, blank_text]) is newer
+    assert _newest_with_text([]) is None

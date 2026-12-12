@@ -734,11 +734,16 @@ def _showgui_choices(source: Path, args):
     workspace, ImageDescriber's own defaults apply, as before.
     """
     from idt_core.config import UserConfig
+    from idt_core.providers.registry import runs_on_command_line
     from idt_core.workspace import Workspace
 
     user_cfg = UserConfig.load()
     ws = Workspace.for_source(user_cfg.workspace_root_path(), source)
     if ws is None or not ws.has_any_descriptions:
+        return args
+    if not getattr(args, "provider", None) and not runs_on_command_line(ws.defaults.provider):
+        # An earlier 4.9 ImageDescriber recorded MLX, which only ImageDescriber runs: let
+        # it carry on there rather than stop where the command line can't.
         return args
     chosen = argparse.Namespace(**vars(args))
     chosen.provider, model = _choose_provider_and_model(args, ws, user_cfg)
