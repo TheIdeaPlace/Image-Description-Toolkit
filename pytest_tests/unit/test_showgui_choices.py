@@ -262,30 +262,43 @@ def test_the_checkpointer_records_only_a_picture_whose_newest_can_carry_on():
 
 # ----- geocoding is carried on with the model (4.9.2 build 4) ----- #
 
-@pytest.mark.parametrize("given, recorded, described, expected", [
-    (True, False, True, True), (False, True, True, False),      # what's typed wins
-    (None, True, True, True), (None, False, True, False),       # else the workspace's
-    (None, True, False, False),                                 # once it has descriptions
+@pytest.mark.parametrize("given, recorded, known, described, expected", [
+    (True, False, True, True, True), (False, True, True, True, False),   # what's typed wins
+    (None, True, True, True, True), (None, False, True, True, False),    # else the workspace's
+    (None, True, True, False, None),                                     # once it has descriptions
+    (None, False, False, True, None),     # saved before 4.9.2: False may mean "unrecorded"
 ])
-def test_geocoding_resolves_like_the_model(blank, given, recorded, described, expected):
-    blank.geocode_enabled, blank.has_any_descriptions = recorded, described
+def test_geocoding_resolves_like_the_model(blank, given, recorded, known, described, expected):
+    blank.geocode_enabled, blank.geocode_known = recorded, known
+    blank.has_any_descriptions = described
     assert cli_main._resolve_geocode(_args(geocode=given), blank) is expected
 
 
 def test_a_save_from_imagedescriber_records_whether_it_geocoded(blank):
     from idt_core.gui_bridge import record_described_with
-    record_described_with(blank, [_desc("ollama", "moondream:latest", geocode=True)])
-    assert blank.geocode_enabled is True
-    record_described_with(blank, [_desc("ollama", "moondream:latest", geocode=False)])
-    assert blank.geocode_enabled is False
     record_described_with(blank, [_desc("ollama", "moondream:latest")])   # before 4.9.2
-    assert blank.geocode_enabled is False, "unknown leaves it as it was"
+    assert blank.geocode_known is False, "an older description doesn't say"
+    record_described_with(blank, [_desc("ollama", "moondream:latest", geocode=True)])
+    assert (blank.geocode_enabled, blank.geocode_known) == (True, True)
+    record_described_with(blank, [_desc("ollama", "moondream:latest", geocode=False)])
+    assert (blank.geocode_enabled, blank.geocode_known) == (False, True)
+    blank.save_manifest()
+    assert Workspace.open(blank.path).geocode_known is True
+
+
+def test_an_older_workspace_leaves_geocoding_to_imagedescriber(root, trip, monkeypatch):
+    """A workspace ImageDescriber saved before 4.9.2 says geocode_enabled False whether or
+    not it geocoded, so --showgui passes neither flag and Processing Options decides."""
+    ws = Workspace.open(_described(root, trip).path)
+    ws.geocode_enabled, ws.geocode_known = False, False
+    ws.save_manifest()
+    assert cli_main._showgui_choices(trip, _args(geocode=None)).geocode is None
 
 
 @pytest.mark.parametrize("recorded, flag", [(True, "--geocode"), (False, "--no-geocode")])
 def test_showgui_passes_the_workspaces_geocoding_on(root, trip, monkeypatch, recorded, flag):
     ws = Workspace.open(_described(root, trip).path)
-    ws.geocode_enabled = recorded
+    ws.record_geocode(recorded)
     ws.save_manifest()
     ran = []
     monkeypatch.setattr(cli_main, "_resolve_gui_launch", lambda: ["ImageDescriber"])

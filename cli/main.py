@@ -347,13 +347,19 @@ def _model_owner(model: Optional[str]) -> str:
     return "ollama"
 
 
-def _resolve_geocode(args, ws) -> bool:
-    """--geocode or --no-geocode if given; otherwise the workspace's own setting once it
-    has descriptions, as with its provider and model; otherwise off, as before."""
+def _resolve_geocode(args, ws) -> Optional[bool]:
+    """--geocode or --no-geocode if given; otherwise the workspace's own setting once a
+    run has recorded it, as with its provider and model; otherwise None, unknown.
+
+    Unknown includes every workspace ImageDescriber saved before 4.9.2: its manifest says
+    False whether or not it geocoded. The command line treats unknown as off, as before;
+    --showgui passes nothing, so ImageDescriber's own setting applies."""
     given = getattr(args, "geocode", None)
     if given is not None:
         return bool(given)
-    return bool(ws is not None and ws.has_any_descriptions and ws.geocode_enabled)
+    if ws is not None and ws.has_any_descriptions and getattr(ws, "geocode_known", False):
+        return bool(ws.geocode_enabled)
+    return None
 
 
 def _choose_provider_and_model(args, ws, user_cfg) -> tuple:
@@ -889,7 +895,7 @@ def cmd_describe(args):
     else:
         ws = _open_or_create_workspace(source, getattr(args, "workspace", None))
     user_cfg = UserConfig.load()
-    args.geocode = _resolve_geocode(args, ws)
+    args.geocode = bool(_resolve_geocode(args, ws))
 
     # Only inherit provider/model from the workspace manifest if this workspace
     # has previously had at least one successful description.  Without this guard,
@@ -941,7 +947,7 @@ def cmd_describe(args):
     # Save prompt/geocode now; provider+model only saved after a successful run
     # so a completely-failed run doesn't poison the workspace with a bad provider.
     ws.record_prompt(provider_name, prompt_name)
-    ws.geocode_enabled = bool(args.geocode)
+    ws.record_geocode(bool(args.geocode))
     ws.save_manifest()
 
     provider = _make_provider(provider_name, model, args.ollama_host,
@@ -1383,7 +1389,7 @@ def _cmd_describe_stdin(args):
 
     source = Path(getattr(args, "project", None) or "").resolve() if getattr(args, "project", None) else _common_ancestor(paths)
     ws = _open_or_create_workspace(source, getattr(args, "workspace", None))
-    args.geocode = _resolve_geocode(args, ws)
+    args.geocode = bool(_resolve_geocode(args, ws))
     user_cfg = UserConfig.load()
 
     provider_name, model = _choose_provider_and_model(args, ws, user_cfg)
@@ -1409,7 +1415,7 @@ def _cmd_describe_stdin(args):
         print()
 
     ws.record_prompt(provider_name, prompt_name)
-    ws.geocode_enabled = bool(args.geocode)
+    ws.record_geocode(bool(args.geocode))
     ws.save_manifest()
 
     options = RunOptions(
@@ -2738,7 +2744,7 @@ def cmd_watch(args):
     # New images described here land in a .idtw workspace under the workspace root
     # (~/Documents/idt), the same model idt describe uses — never a sibling .idt/.
     ws = _open_or_create_workspace(source, getattr(args, "workspace", None))
-    args.geocode = _resolve_geocode(args, ws)
+    args.geocode = bool(_resolve_geocode(args, ws))
     user_cfg = UserConfig.load()
 
     provider_name, model = _choose_provider_and_model(args, ws, user_cfg)

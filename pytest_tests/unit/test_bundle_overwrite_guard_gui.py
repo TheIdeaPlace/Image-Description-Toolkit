@@ -34,9 +34,10 @@ class _Script:
     def __init__(self, parent_dir, names=(), answers=()):
         self.parent_dir = str(parent_dir)
         self.names = list(names)        # per name prompt: None = Enter (accept), str = typed, False = Cancel
-        self.answers = list(answers)    # per Replace question: wx.ID_YES / ID_NO / ID_CANCEL
+        self.answers = list(answers)    # per "Workspace Name Taken": wx.ID_OK (Yes) / ID_CANCEL
         self.proposed = []              # the name each prompt offered
-        self.questions = []             # the text of each Replace question
+        self.questions = []             # the text of each such question
+        self.labels = []                # the buttons' labels
 
 
 def _install_dialogs(monkeypatch, script):
@@ -63,8 +64,13 @@ def _install_dialogs(monkeypatch, script):
     class MessageDialog:
         def __init__(self, parent, message, caption="", style=0):
             script.questions.append(message)
-            assert style & wx.NO_DEFAULT, "Enter must not replace"
+            assert caption == "Workspace Name Taken"
             assert style & wx.CANCEL, "Escape needs a Cancel button to act on"
+            assert not style & wx.YES_NO, "no way to save into it"
+
+        def SetOKCancelLabels(self, ok, cancel):
+            script.labels.append((ok, cancel))
+            return True
 
         def ShowModal(self): return script.answers.pop(0)
         def Destroy(self): pass
@@ -134,9 +140,9 @@ def _description_in(bundle: Path) -> str:
 # ----- Save before processing ----- #
 
 def test_enter_enter_enter_keeps_the_earlier_workspace(earlier, photo, monkeypatch):
-    """The acceptance finding: Enter at the name, Enter at the question (No is the default),
-    Enter at the free name offered. The new workspace goes to "Pics (2)"."""
-    script = _Script(earlier, names=[None, None], answers=[wx.ID_NO])
+    """The acceptance finding: Enter at the name, Enter at the question (Yes, a different
+    name), Enter at the free name offered. The new workspace goes to "Pics (2)"."""
+    script = _Script(earlier, names=[None, None], answers=[wx.ID_OK])
     _install_dialogs(monkeypatch, script)
     frame = _frame(photo, earlier, monkeypatch)
 
@@ -144,6 +150,8 @@ def test_enter_enter_enter_keeps_the_earlier_workspace(earlier, photo, monkeypat
 
     assert script.proposed == ["Pics", "Pics (2)"]
     assert "Pics.idtw already exists" in script.questions[0]
+    assert script.questions[0].endswith("Save this one under a different name?")
+    assert script.labels == [("&Yes", "Cancel")]
     assert "A red door." in _description_in(earlier / "Pics.idtw")
     assert Path(frame.workspace_file).name == "Pics (2).idtw"
 
@@ -161,28 +169,22 @@ def test_cancel_or_escape_at_the_question_saves_nothing(earlier, photo, monkeypa
     assert frame.workspace_file is None
 
 
-@pytest.mark.parametrize("mine", ["A blue door.", ""])
-def test_yes_saves_into_it_and_removes_nothing(earlier, photo, monkeypatch, mine):
-    """4.9.2 build 4: Yes from a workspace with no descriptions blanked the other's. Now
-    its description is kept, this one's is added, and the window gets both, so a later
-    Ctrl+S doesn't drop it after all."""
-    script = _Script(earlier, names=[None], answers=[wx.ID_YES])
+def test_there_is_no_way_to_save_into_another_workspace(earlier, photo, monkeypatch):
+    """Every way of saving one workspace into another erased the other's descriptions
+    somewhere (4.9.2 testing and review), so the question only offers a different name."""
+    script = _Script(earlier, names=[None, None], answers=[wx.ID_OK])
     _install_dialogs(monkeypatch, script)
-    frame = _frame(photo, earlier, monkeypatch, description=mine)
+    frame = _frame(photo, earlier, monkeypatch, description="A blue door.")
 
     assert Frame._prompt_and_create_bundle(frame) is True
 
     saved = _description_in(earlier / "Pics.idtw")
-    assert "A red door." in saved
-    assert (mine in saved) if mine else True
-    assert sorted(p.name for p in earlier.iterdir()) == ["Pics.idtw"]
-    in_window = [d.text for d in frame.workspace.items[str(photo)].descriptions]
-    assert "A red door." in in_window
-    assert "added to; none are removed" in script.questions[0]
+    assert "A red door." in saved and "A blue door." not in saved
+    assert "A blue door." in _description_in(earlier / "Pics (2).idtw")
 
 
 def test_a_typed_name_that_is_also_taken_is_asked_about_too(earlier, photo, monkeypatch):
-    script = _Script(earlier, names=["Pics.idtw", "Mine"], answers=[wx.ID_NO])
+    script = _Script(earlier, names=["Pics.idtw", "Mine"], answers=[wx.ID_OK])
     _install_dialogs(monkeypatch, script)
     frame = _frame(photo, earlier, monkeypatch)
 

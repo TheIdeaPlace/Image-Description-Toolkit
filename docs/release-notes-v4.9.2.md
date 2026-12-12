@@ -84,14 +84,14 @@ sending them, in ImageDescriber and on the command line.
   bundle would be created next to your images. It's saved in the folder you choose next,
   which starts in your workspace folder (the idt folder in Documents, unless you've changed
   it), and the message now names that folder.
-- **Saving never writes into another workspace without asking.** If you saved a new
-  workspace under the name of one that already existed, for example by pressing Enter at
-  each prompt on a folder you'd described before, its descriptions for the same pictures
-  were replaced without a word. Now ImageDescriber asks "Save into it?", with No as the
-  default. If you say No, it offers a free name such as "Trip photos (2)". Yes adds this
-  workspace's descriptions and folders to that one and removes nothing: a description it
-  already has is kept. Cancel or Escape saves nothing. The automatic save after a batch never replaces an existing workspace; it
-  uses the next free name. Loading a folder over an open workspace starts a new, unsaved
+- **Saving never writes into another workspace.** If you saved a new workspace under the
+  name of one that already existed, for example by pressing Enter at each prompt on a
+  folder you'd described before, its descriptions for the same pictures were replaced
+  without a word. Now ImageDescriber says the name is taken and asks "Save this one under
+  a different name?". Yes, the default, offers a free name such as "Trip photos (2)";
+  Cancel or Escape saves nothing. To combine pictures into one workspace, open it and use
+  Load Directory with "Add to existing workspace". The automatic save after a batch also
+  takes the next free name. Loading a folder over an open workspace starts a new, unsaved
   one, so its pictures are never saved into the workspace you had open.
 - **`idt describe --showgui` picks up where it left off.** Run it again on a folder it has
   described before, and ImageDescriber opens that folder's workspace and continues it, as
@@ -112,7 +112,8 @@ sending them, in ImageDescriber and on the command line.
 - **Geocoding is carried on too.** If a workspace was described with place names, `idt
   describe` and `idt describe --showgui` add them for new pictures as well. Give
   `--geocode` or the new `--no-geocode` to choose for one run. Without either, `--showgui`
-  on a new folder uses ImageDescriber's own Geocode setting, and no longer turns it off.
+  uses ImageDescriber's own Geocode setting on a new folder, and on a workspace saved by an
+  earlier version, which didn't record it. It no longer turns that setting off.
 - **No stray space before descriptions.** Some models, moondream among them, start their
   answer with a space, which was kept and read before every description without a place
   name.

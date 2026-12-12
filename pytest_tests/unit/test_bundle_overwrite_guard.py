@@ -38,42 +38,13 @@ def _gui_dict(photo: Path, description: str = "", desc_id: str = "") -> dict:
         "file_path": str(photo), "item_type": "image", "descriptions": descriptions}}}
 
 
-# ----- "merge": Yes to "Save into it?" adds and removes nothing ----- #
+# ----- one workspace is never saved into another ----- #
 
-def test_merge_keeps_what_was_there_and_adds_this_workspaces(tmp_path, photo):
-    root = tmp_path / "idt"
-    gui_workspace_to_bundle(_gui_dict(photo, "A red door."), root / "Pics", copy_images=False,
-                            existing="refuse")
-    gui_workspace_to_bundle(_gui_dict(photo), root / "Pics", copy_images=False,
-                            existing="merge")
-    assert "A red door." in _description_in(root / "Pics.idtw"), "an empty save blanks nothing"
-    gui_workspace_to_bundle(_gui_dict(photo, "A blue door."), root / "Pics", copy_images=False,
-                            existing="merge")
-    saved = _description_in(root / "Pics.idtw")
-    assert "A red door." in saved and "A blue door." in saved
-
-
-def test_merge_takes_an_edited_description(tmp_path, photo):
-    root = tmp_path / "idt"
-    gui_workspace_to_bundle(_gui_dict(photo, "A red door.", desc_id="d1"), root / "Pics",
-                            copy_images=False, existing="refuse")
-    gui_workspace_to_bundle(_gui_dict(photo, "A red door, ajar.", desc_id="d1"), root / "Pics",
-                            copy_images=False, existing="merge")
-    saved = _description_in(root / "Pics.idtw")
-    assert "A red door, ajar." in saved and '"A red door."' not in saved
-
-
-def test_merge_keeps_both_workspaces_folders(tmp_path, photo):
-    root = tmp_path / "idt"
-    other = tmp_path / "Other" / "b.jpg"
-    other.parent.mkdir()
-    other.write_bytes(b"\xff\xd8\xff\xd9")
-    gui_workspace_to_bundle(_gui_dict(other, "A cat."), root / "Pics", copy_images=False,
-                            existing="refuse")
-    ws = gui_workspace_to_bundle(_gui_dict(photo, "A dog."), root / "Pics", copy_images=False,
-                                 existing="merge")
-    folders = {Path(s["path"]).name for s in Workspace.open(ws.path).sources}
-    assert folders == {"Other", "Pics"}
+def test_there_is_no_merge(tmp_path, photo):
+    """Saving into another workspace erased its descriptions in copy-mode workspaces and
+    video frames (4.9.2 review); the bridge offers no way to do it."""
+    with pytest.raises(ValueError):
+        gui_workspace_to_bundle(_gui_dict(photo), tmp_path / "X", existing="merge")
 
 
 def test_replace_still_writes_this_workspaces_descriptions(tmp_path, photo):

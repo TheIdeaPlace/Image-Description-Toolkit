@@ -616,8 +616,10 @@ def _build_command(
             parts += ["--prompt", prompt_name]
         if not extract_metadata:
             parts.append("--no-metadata")
-        if geocode:
-            parts.append("--geocode")
+        # Either way, so the printed command does what this run did even on a workspace
+        # that carries geocoding on by itself.
+        if extract_metadata:
+            parts.append("--geocode" if geocode else "--no-geocode")
         if extra.get("limit"):
             parts += ["--limit", str(extra["limit"])]
         if extra.get("show_descriptions"):

@@ -52,47 +52,98 @@ def test_another_failure_keeps_a_plain_one_line_reason():
 # ----- shown after the progress window, then focus back ----- #
 
 class _Control:
-    def __init__(self):
+    def __init__(self, top_level=False, shown=True):
         self.focused = 0
+        self.top_level = top_level
+        self.shown = shown
 
     def SetFocus(self):
         self.focused += 1
 
+    def Raise(self):
+        pass
+
+    def IsTopLevel(self):
+        return self.top_level
+
+    def IsShown(self):
+        return self.shown
+
     def IsShownOnScreen(self):
-        return True
+        return self.shown
 
     def IsEnabled(self):
         return True
 
+    def AcceptsFocus(self):
+        return True
 
-def _frame(depth, before):
+
+def _frame(depth, before, batch=None):
     tree = _Control()
     frame = SimpleNamespace(_progress_pump_depth=depth, _focus_before_progress=before,
-                            image_list=tree, IsBeingDeleted=lambda: False)
+                            image_list=tree, batch_progress_dialog=batch,
+                            IsBeingDeleted=lambda: False, _NO_FOCUS=Frame._NO_FOCUS,
+                            IsTopLevel=lambda: True)
     frame._save_error_text = Frame._save_error_text
-    frame._report_save_error = lambda name, exc: Frame._report_save_error(frame, name, exc)
+    frame._report_save_error = lambda name, exc, focus=Frame._NO_FOCUS: \
+        Frame._report_save_error(frame, name, exc, focus)
+    frame._focus_after_save_error = lambda target: Frame._focus_after_save_error(frame, target)
+    frame._focus_current_mode = lambda: tree.SetFocus()
     return frame, tree
 
 
-def test_the_error_waits_for_the_progress_window_and_focus_comes_back(monkeypatch):
-    shown, later = [], []
+@pytest.fixture
+def boxes(monkeypatch):
+    """Error boxes shown, and CallAfter run at once (after the box has gone)."""
+    shown = []
     monkeypatch.setattr(imagedescriber_wx, "show_error",
                         lambda parent, text, title="": shown.append((parent, text, title)))
+    monkeypatch.setattr(wx, "CallAfter", lambda fn, *a, **k: fn(*a, **k))
+    return shown
+
+
+def test_the_error_waits_for_the_progress_window_and_focus_comes_back(monkeypatch, boxes):
+    later = []
     monkeypatch.setattr(wx, "CallLater", lambda ms, fn, *a: later.append((fn, a)))
     editor = _Control()
     frame, tree = _frame(depth=1, before=editor)
 
     Frame._report_save_error(frame, "Trip.idtw", _winerror5())
-    assert shown == [] and len(later) == 1, "not over the progress window"
+    assert boxes == [] and len(later) == 1, "not over the progress window"
 
-    frame._progress_pump_depth = 0          # the progress window has closed
+    frame._progress_pump_depth = 0          # the progress window has closed ...
+    frame._focus_before_progress = None     # ... and forgot where focus was
     fn, args = later[0]
-    fn(*args)
-    assert len(shown) == 1
-    parent, text, title = shown[0]
+    fn(*args)                               # the deferred report kept its own copy
+    assert len(boxes) == 1
+    parent, text, title = boxes[0]
     assert parent is frame and title == "Couldn't Save Workspace"
     assert "check it isn't read-only" in text
     assert editor.focused == 1 and tree.focused == 0, "back where it was"
+
+
+def test_focus_never_lands_on_the_bare_frame(boxes):
+    """The frame is what FindFocus often returns once the save dialogs have closed:
+    focusing it again was the state a screen reader couldn't get out of."""
+    frame, tree = _frame(depth=0, before=None)
+    Frame._focus_after_save_error(frame, frame)
+    assert tree.focused == 1
+
+
+def test_during_a_batch_the_message_is_over_its_window_and_focus_goes_back_to_it(boxes):
+    batch = _Control(top_level=True)
+    frame, tree = _frame(depth=0, before=None, batch=batch)
+    Frame._report_save_error(frame, "Trip.idtw", _winerror5())
+    assert boxes[0][0] is batch
+    assert batch.focused == 1 and tree.focused == 0
+
+
+def test_a_file_in_use_is_not_called_read_only():
+    exc = PermissionError(13, "The process cannot access the file")
+    exc.winerror = 32
+    text = Frame._save_error_text("Trip.idtw", exc)
+    assert "in use by another program" in text and "read-only" not in text
 
 
 @pytest.mark.parametrize("config, given, expected", [
@@ -115,8 +166,7 @@ def test_autostart_geocodes_by_imagedescribers_setting_unless_told(config, given
         assert frame.config == config, "a run without the flag changes no setting"
 
 
-def test_focus_falls_back_to_the_image_tree(monkeypatch):
-    monkeypatch.setattr(imagedescriber_wx, "show_error", lambda *a, **k: None)
+def test_focus_falls_back_to_the_current_modes_list(boxes):
     frame, tree = _frame(depth=0, before=None)
     Frame._report_save_error(frame, "Trip.idtw", OSError(errno.ENOSPC, "No space left"))
     assert tree.focused == 1

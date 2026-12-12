@@ -1194,15 +1194,16 @@ While a batch runs, the window title shows how far it has got, for example `42%,
 
 **Saving under a name that's taken**
 
-If a workspace with that name is already in the folder you chose, ImageDescriber asks "Save into it?" before writing anything:
+ImageDescriber never saves one workspace into another. If a workspace with that name is already in the folder you chose, it shows "Workspace Name Taken" and asks "Save this one under a different name?":
 
-- **No** (the default, so Enter picks it) asks for a name again, offering a free one such as `MyTrip (2)`.
-- **Yes** saves into the existing workspace and removes nothing. This workspace's descriptions and folders are added to it, a description it already has is kept, and one you edited here replaces its earlier copy.
+- **Yes** (the default, so Enter picks it) asks for a name again, offering a free one such as `MyTrip (2)`.
 - **Cancel** or Escape saves nothing.
 
-The automatic save after a batch never saves into an existing workspace; it takes the next free name. Loading a folder without **Add to existing workspace** starts a new, unsaved workspace, so its pictures are never saved into the one you had open.
+To combine pictures into a workspace you already have, open it and use **Load Directory** with **Add to existing workspace** checked.
 
-If you're asked "Save before closing?" and choose Yes, then cancel the save window or the save fails, ImageDescriber stays open with your work. A failed save says why, for example that Windows denied access to the workspace folder, and focus returns where it was when you close the message.
+The automatic save after a batch also takes the next free name. Loading a folder without **Add to existing workspace** starts a new, unsaved workspace, so its pictures are never saved into the one you had open.
+
+If you're asked "Save before closing?" and choose Yes, then cancel the save window or the save fails, ImageDescriber stays open with your work. A failed save says why, for example that Windows denied access to the workspace folder or that another program such as OneDrive has a file open, and focus returns where it was when you close the message.
 
 **Opening an existing workspace**
 

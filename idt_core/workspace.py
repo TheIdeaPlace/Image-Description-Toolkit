@@ -553,6 +553,10 @@ class Workspace:
         self.batch_state: Optional[dict] = None
         self.cached_ollama_models: Optional[list] = None
         self.geocode_enabled: bool = False
+        # Whether a run has recorded geocode_enabled. Before 4.9.2 ImageDescriber never
+        # did, so False there can mean "geocoded, unrecorded"; only a known setting is
+        # carried on to the next run.
+        self.geocode_known: bool = False
         # Whether this workspace copies originals into images/ (self-contained) or
         # references them in place. Seeded from UserConfig at creation; a per-run
         # flag can override for a given run. See docs/design/image-handling-lifecycle.md.
@@ -695,6 +699,7 @@ class Workspace:
         ws.batch_state = data.get("batch_state")
         ws.cached_ollama_models = data.get("cached_ollama_models")
         ws.geocode_enabled = data.get("geocode_enabled", False)
+        ws.geocode_known = bool(data.get("geocode_known", False))
         ws.cli_commands = data.get("cli_commands", [])
         return ws
 
@@ -738,7 +743,12 @@ class Workspace:
         if model:
             self.defaults.model = model
         if geocode is not None:
-            self.geocode_enabled = bool(geocode)
+            self.record_geocode(geocode)
+
+    def record_geocode(self, enabled: bool) -> None:
+        """Record whether a run geocoded, so the next run can carry it on."""
+        self.geocode_enabled = bool(enabled)
+        self.geocode_known = True
 
     # ----- manifest ----- #
     def save_manifest(self) -> None:
@@ -761,6 +771,7 @@ class Workspace:
             "batch_state": self.batch_state,
             "cached_ollama_models": self.cached_ollama_models,
             "geocode_enabled": self.geocode_enabled,
+            "geocode_known": self.geocode_known,
             "cli_commands": self.cli_commands or [],
         }
         _atomic_write_text(self.manifest_path, json.dumps(data, indent=2, ensure_ascii=False))
