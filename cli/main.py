@@ -947,7 +947,6 @@ def cmd_describe(args):
     # Save prompt/geocode now; provider+model only saved after a successful run
     # so a completely-failed run doesn't poison the workspace with a bad provider.
     ws.record_prompt(provider_name, prompt_name)
-    ws.record_geocode(bool(args.geocode))
     ws.save_manifest()
 
     provider = _make_provider(provider_name, model, args.ollama_host,
@@ -1048,7 +1047,7 @@ def cmd_describe(args):
         _set_console_title(f"IDT - Image Description Complete ({described} of {_total})")
 
     if described > 0:
-        ws.record_described_with(provider_name, model)
+        ws.record_described_with(provider_name, model, geocode=bool(args.geocode))
         ws.save_manifest()
 
     if args.embed and described > 0:
@@ -1415,7 +1414,6 @@ def _cmd_describe_stdin(args):
         print()
 
     ws.record_prompt(provider_name, prompt_name)
-    ws.record_geocode(bool(args.geocode))
     ws.save_manifest()
 
     options = RunOptions(
@@ -1447,7 +1445,7 @@ def _cmd_describe_stdin(args):
     _report_halt(pipeline, ws, redescribe=args.redescribe)
 
     if described > 0:
-        ws.record_described_with(provider_name, model)
+        ws.record_described_with(provider_name, model, geocode=bool(args.geocode))
         ws.save_manifest()
 
     # A path piped in that doesn't exist was asked for and not described, so it
@@ -2792,7 +2790,7 @@ def cmd_watch(args):
                 print(f"Error: {event.item.display_name}: {event.error}", file=sys.stderr)
         _report_halt(pipeline, ws, redescribe=False, watching=True)
         if any(i.described for i in new_items):
-            ws.record_described_with(provider_name, model)
+            ws.record_described_with(provider_name, model, geocode=bool(args.geocode))
             ws.save_manifest()
 
     def _add_source_images(paths) -> list:

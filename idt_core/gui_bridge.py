@@ -198,8 +198,9 @@ def _ws_desc_to_gui(w: WorkspaceDescription) -> dict:
 
 class BundleExistsError(FileExistsError):
     """A new workspace was about to be written into a bundle that already exists. Writing it
-    would replace that bundle's descriptions for the same pictures, so it's refused unless
-    the caller passes existing="replace" after the person confirmed."""
+    would replace that bundle's descriptions for the same pictures, so it's refused. Only
+    the open workspace's own bundle is written with existing="replace"; one workspace is
+    never saved into another."""
 
 
 def record_described_with(ws: Workspace, descriptions) -> None:

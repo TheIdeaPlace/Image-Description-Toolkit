@@ -151,7 +151,8 @@ def test_enter_enter_enter_keeps_the_earlier_workspace(earlier, photo, monkeypat
     assert script.proposed == ["Pics", "Pics (2)"]
     assert "Pics.idtw already exists" in script.questions[0]
     assert script.questions[0].endswith("Save this one under a different name?")
-    assert script.labels == [("&Yes", "Cancel")]
+    yes = "Yes" if sys.platform == "darwin" else "&Yes"    # a Mac button has no mnemonic
+    assert script.labels == [(yes, "Cancel")]
     assert "A red door." in _description_in(earlier / "Pics.idtw")
     assert Path(frame.workspace_file).name == "Pics (2).idtw"
 

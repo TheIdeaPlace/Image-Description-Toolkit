@@ -6158,7 +6158,8 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
             "Workspace Name Taken",
             wx.OK | wx.CANCEL | wx.ICON_WARNING,
         )
-        dlg.SetOKCancelLabels("&Yes", "Cancel")
+        # The "&" is a Windows mnemonic; a Mac button has none, and might show it.
+        dlg.SetOKCancelLabels("Yes" if sys.platform == "darwin" else "&Yes", "Cancel")
         try:
             answer = dlg.ShowModal()
         finally:
