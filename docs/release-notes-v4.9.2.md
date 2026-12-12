@@ -95,8 +95,27 @@ sending them, in ImageDescriber and on the command line.
 - **`idt describe --showgui` picks up where it left off.** Run it again on a folder it has
   described before, and ImageDescriber opens that folder's workspace and continues it, as
   `idt describe` does. Before, it started a new workspace and described everything again.
-  One limit: if that workspace keeps copies of your pictures, pictures added to the folder
-  since the last run aren't picked up yet (#542).
+  It adds pictures new to the folder, subfolders included, and uses the workspace's
+  provider, model and prompt unless you give others. Before, it used ImageDescriber's
+  default model, which might not be installed. On a folder with no workspace yet, it now
+  describes the subfolders too, as `idt describe` always has.
+  - Limits: if that workspace keeps copies of your pictures, pictures added to the folder
+    since the last run aren't picked up yet (#542). A custom prompt you typed isn't carried
+    on; give it again.
+- **Workspaces saved in ImageDescriber remember what described them.** `idt describe` on a
+  workspace described in ImageDescriber now carries on with the same provider, model and
+  prompt, as it does for one it described itself. Before, it used the configured default.
+  MLX runs only in ImageDescriber, so `idt describe` carries on with the last provider in
+  the workspace it can run. If there's none, because everything was described with MLX or
+  typed by hand, it uses your configured default.
+- **Cancelling or failing to save no longer closes ImageDescriber.** If you chose Yes at
+  "Save before closing?" and then cancelled the save window, or the save failed,
+  ImageDescriber closed anyway and the unsaved work was lost. Now it stays open. The same
+  goes for opening a workspace, starting a new one, or starting a chat with unsaved changes.
+- **Process Current Image names the real workspace folder** in its message before the save
+  window, as the other processing commands already did. It used to say the workspace goes
+  in `~/Documents/idt` even if you'd chosen another folder. That message now has a Cancel
+  button too, so Escape backs out, as No does. Before, Escape did nothing there.
 - **Help, About can be read with a screen reader.** It's now a read-only text box you can
   arrow through, labelled About ImageDescriber. Before, JAWS read only the name and version,
   and NVDA a few cut-off words. It also lists every provider: Ollama, OpenAI, Claude, Claude

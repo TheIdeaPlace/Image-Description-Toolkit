@@ -75,17 +75,34 @@ class TestWriter:
         assert reopened.has_any_descriptions
 
     def test_manifest_refresh_keeps_defaults_a_full_save_wrote(self, bundle):
+        """Re-read, not a stale copy: what a full save recorded survives a checkpoint whose
+        picture records nothing (no description yet)."""
         path, src = bundle
         ws = Workspace.open(path)
         ws.defaults.model = "chosen-model"
+        ws.defaults.prompt_name = "chosen-prompt"
         ws.save_manifest()
+        w = BundleCheckpointWriter(manifest_every=1)
+        w.enqueue_item(path, str(src / "a.jpg"), _gui_item(src / "a.jpg"),
+                       {"total_queued": 3}, w.snapshot_seq())
+        assert w.flush(5)
+        reopened = Workspace.open(path)
+        assert reopened.defaults.model == "chosen-model"
+        assert reopened.defaults.prompt_name == "chosen-prompt"
+        assert reopened.batch_state == {"total_queued": 3}
+
+    def test_manifest_refresh_records_what_described_the_picture(self, bundle):
+        """If the app quits before its own save, the run's provider and model are already
+        recorded, so a later `idt describe` carries on with them (4.9.2 review)."""
+        path, src = bundle
         w = BundleCheckpointWriter(manifest_every=1)
         w.enqueue_item(path, str(src / "a.jpg"), _gui_item(src / "a.jpg", "a"),
                        {"total_queued": 3}, w.snapshot_seq())
         assert w.flush(5)
         reopened = Workspace.open(path)
-        assert reopened.defaults.model == "chosen-model"
-        assert reopened.batch_state == {"total_queued": 3}
+        assert reopened.has_any_descriptions
+        assert (reopened.defaults.provider, reopened.defaults.model,
+                reopened.defaults.prompt_name) == ("ollama", "m", "detailed")
 
     def test_same_name_in_another_folder_is_not_overwritten(self, tmp_path):
         """Review finding: a new image whose name matches one already described

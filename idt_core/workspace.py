@@ -626,6 +626,44 @@ class Workspace:
         return Path(os.path.abspath(path))
 
     @classmethod
+    def for_source(cls, workspace_root: Path, source: Path) -> Optional["Workspace"]:
+        """The saved workspace in ``workspace_root`` that already describes ``source``, or
+        None. It's the one named for the folder (where `idt describe` keeps it) whose
+        sources include the folder; one of the same name made for another folder isn't it.
+
+        `idt describe --showgui` uses this both to choose the provider and model, as
+        `idt describe` does, and to open the workspace in ImageDescriber, so the two can't
+        disagree about which workspace is meant."""
+        import sys as _sys
+
+        source = Path(source)
+        if not source.name:
+            return None
+        candidate = cls.bundle_path(Path(workspace_root) / source.name)
+        if not cls.is_bundle(candidate):
+            return None
+        try:
+            ws = cls.open(candidate)
+        except Exception:                                           # noqa: BLE001
+            return None
+
+        def norm(p) -> str:
+            # Resolved, as the CLI and the GUI store source paths, and case-folded where
+            # the file system usually ignores case (Windows, and macOS, where normcase
+            # doesn't fold it).
+            try:
+                text = str(Path(p).resolve())
+            except OSError:
+                text = os.path.abspath(str(p))
+            text = os.path.normcase(text).rstrip("\\/")
+            return text.casefold() if _sys.platform in ("win32", "darwin") else text
+
+        wanted = norm(source)
+        if not any(norm(s.get("path", "")) == wanted for s in (ws.sources or []) if s.get("path")):
+            return None
+        return ws
+
+    @classmethod
     def open(cls, path: Path) -> "Workspace":
         """Open an existing bundle, or create one if it does not exist yet."""
         path = cls.bundle_path(path)
@@ -655,6 +693,43 @@ class Workspace:
         ws.geocode_enabled = data.get("geocode_enabled", False)
         ws.cli_commands = data.get("cli_commands", [])
         return ws
+
+    # ----- what the workspace was described with ----- #
+    #
+    # The one writer of self.defaults' provider, model and prompt, for the command line and
+    # ImageDescriber alike. A later run carries on with them, so the two must record them by
+    # the same rules. Each writing them its own way caused one bug after another: "claude"
+    # vs "anthropic" (#454), a model sent to another provider (#454), whose default model it
+    # was (#455), and in 4.9.2 an MLX workspace that stopped the command line, Windows AI's
+    # "none" inherited as a prompt, and Apple's fallback style taken for the chosen prompt.
+
+    def record_prompt(self, provider: str, prompt_name: str, prompt_text: str = "") -> None:
+        """Record the prompt a run used, if the provider takes one. Windows AI takes none
+        (its kinds of description are models), so a later provider would inherit "none"."""
+        from .providers.registry import uses_prompt
+
+        if not prompt_name or not uses_prompt(provider) or prompt_name.lower() == "none":
+            return
+        self.defaults.prompt_name = prompt_name
+        self.defaults.prompt_text = prompt_text or ""
+
+    def record_described_with(self, provider: str, model: Optional[str]) -> None:
+        """Record the provider and model of a run that wrote descriptions.
+
+        has_any_descriptions means exactly that a run's provider and model are recorded
+        here: it's how the command line knows to carry on with them rather than its
+        configured default. So a provider only ImageDescriber runs (MLX) changes nothing.
+        Recording it would make the command line refuse the workspace, and setting the flag
+        without it handed every later run the factory defaults ("model 'minicpm-v4.6' not
+        found", 4.9.2 review)."""
+        from .providers.registry import capabilities_for, runs_on_command_line
+
+        if not runs_on_command_line(provider):
+            return
+        self.has_any_descriptions = True
+        self.defaults.provider = capabilities_for(provider).provider
+        if model:
+            self.defaults.model = model
 
     # ----- manifest ----- #
     def save_manifest(self) -> None:

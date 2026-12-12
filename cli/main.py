@@ -713,6 +713,47 @@ def _resolve_gui_launch() -> Optional[list]:
     return None
 
 
+def _gui_provider_name(name: str) -> str:
+    """ImageDescriber's name for a provider: the registry's ("claude", "windows-ai"),
+    where the command line says "anthropic". An unknown name is passed on as it is."""
+    from idt_core.providers.registry import capabilities_for
+
+    canonical = capabilities_for(name).provider
+    return name if canonical == "unknown" else canonical
+
+
+def _showgui_choices(source: Path, args):
+    """``args`` with the provider, model and prompt `idt describe` would use, for the
+    --showgui hand-off.
+
+    When the folder already has a described workspace, a plain `idt describe` carries on
+    with its provider, model and prompt unless they're given. --showgui passed on only what
+    was typed, so ImageDescriber fell back to its own default model, which may not be
+    installed: "model 'minicpm-v4.6' not found" in 4.9.2 acceptance testing. The same
+    rules as plain describe are used here, so the two can't differ. Without a described
+    workspace, ImageDescriber's own defaults apply, as before.
+    """
+    from idt_core.config import UserConfig
+    from idt_core.providers.registry import runs_on_command_line
+    from idt_core.workspace import Workspace
+
+    user_cfg = UserConfig.load()
+    ws = Workspace.for_source(user_cfg.workspace_root_path(), source)
+    if ws is None or not ws.has_any_descriptions:
+        return args
+    if not getattr(args, "provider", None) and not runs_on_command_line(ws.defaults.provider):
+        # An earlier 4.9 ImageDescriber recorded MLX, which only ImageDescriber runs: let
+        # it carry on there rather than stop where the command line can't.
+        return args
+    chosen = argparse.Namespace(**vars(args))
+    chosen.provider, model = _choose_provider_and_model(args, ws, user_cfg)
+    chosen.model = model or getattr(args, "model", None)
+    if (_uses_prompt(chosen.provider) and not getattr(args, "prompt", None)
+            and not getattr(args, "prompt_text", None)):
+        chosen.prompt = _resolve_prompt(args, ws.defaults, chosen.provider)[0] or None
+    return chosen
+
+
 def _launch_gui_describe(source: Path, args) -> None:
     """Launch the GUI on *source*, auto-starting the batch with this run's options.
 
@@ -729,7 +770,7 @@ def _launch_gui_describe(source: Path, args) -> None:
 
     cmd = launch + [str(source), "--autostart"]
     if getattr(args, "provider", None):
-        cmd += ["--provider", args.provider]
+        cmd += ["--provider", _gui_provider_name(args.provider)]
     if getattr(args, "model", None):
         cmd += ["--model", args.model]
     if getattr(args, "prompt", None):
@@ -812,7 +853,7 @@ def cmd_describe(args):
                   "or open it in ImageDescriber and choose Process > Process "
                   "Undescribed Images (Entire Workspace).", file=sys.stderr)
             sys.exit(EXIT_USAGE)
-        _launch_gui_describe(source, args)
+        _launch_gui_describe(source, _showgui_choices(source, args))
         return
 
     # Allow passing a workspace bundle directly to resume an interrupted run.
@@ -877,8 +918,7 @@ def cmd_describe(args):
 
     # Save prompt/geocode now; provider+model only saved after a successful run
     # so a completely-failed run doesn't poison the workspace with a bad provider.
-    if _uses_prompt(provider_name):
-        ws.defaults.prompt_name = prompt_name
+    ws.record_prompt(provider_name, prompt_name)
     ws.geocode_enabled = bool(args.geocode)
     ws.save_manifest()
 
@@ -980,9 +1020,7 @@ def cmd_describe(args):
         _set_console_title(f"IDT - Image Description Complete ({described} of {_total})")
 
     if described > 0:
-        ws.defaults.provider = provider_name
-        ws.defaults.model = model
-        ws.has_any_descriptions = True
+        ws.record_described_with(provider_name, model)
         ws.save_manifest()
 
     if args.embed and described > 0:
@@ -1347,8 +1385,7 @@ def _cmd_describe_stdin(args):
         print(f"Images:    {len(items)} from stdin")
         print()
 
-    if _uses_prompt(provider_name):
-        ws.defaults.prompt_name = prompt_name
+    ws.record_prompt(provider_name, prompt_name)
     ws.geocode_enabled = bool(args.geocode)
     ws.save_manifest()
 
@@ -1381,9 +1418,7 @@ def _cmd_describe_stdin(args):
     _report_halt(pipeline, ws, redescribe=args.redescribe)
 
     if described > 0:
-        ws.defaults.provider = provider_name
-        ws.defaults.model = model
-        ws.has_any_descriptions = True
+        ws.record_described_with(provider_name, model)
         ws.save_manifest()
 
     # A path piped in that doesn't exist was asked for and not described, so it
@@ -1529,9 +1564,7 @@ def cmd_download(args):
         _report_halt(pipeline, ws, redescribe=args.redescribe)
 
         if described > 0:
-            ws.defaults.provider = provider_name
-            ws.defaults.model = model
-            ws.has_any_descriptions = True
+            ws.record_described_with(provider_name, model)
             ws.save_manifest()
 
         if described > 0 and args.embed:
@@ -1636,8 +1669,7 @@ def cmd_video(args):
             print(f"Describing {total_frames} frames with {provider_name} / {model}...")
             print()
 
-        if _uses_prompt(provider_name):
-            ws.defaults.prompt_name = prompt_name
+        ws.record_prompt(provider_name, prompt_name)
         ws.save_manifest()
 
         options = RunOptions(
@@ -1663,9 +1695,7 @@ def cmd_video(args):
         _report_halt(pipeline, ws, redescribe=args.redescribe)
 
         if described > 0:
-            ws.defaults.provider = provider_name
-            ws.defaults.model = model
-            ws.has_any_descriptions = True
+            ws.record_described_with(provider_name, model)
             ws.save_manifest()
 
         # A video whose frames couldn't be extracted is a failure too.
@@ -2699,8 +2729,7 @@ def cmd_watch(args):
         print(f"Interval:  {args.interval}s  prompt: {_prompt_label(provider_name, model, prompt_name)}")
         print("Press Ctrl+C to stop.\n")
 
-    if _uses_prompt(provider_name):
-        ws.defaults.prompt_name = prompt_name
+    ws.record_prompt(provider_name, prompt_name)
     ws.save_manifest()
     options = RunOptions(
         prompt_name=prompt_name,
@@ -2733,9 +2762,7 @@ def cmd_watch(args):
                 print(f"Error: {event.item.display_name}: {event.error}", file=sys.stderr)
         _report_halt(pipeline, ws, redescribe=False, watching=True)
         if any(i.described for i in new_items):
-            ws.defaults.provider = provider_name
-            ws.defaults.model = model
-            ws.has_any_descriptions = True
+            ws.record_described_with(provider_name, model)
             ws.save_manifest()
 
     def _add_source_images(paths) -> list:

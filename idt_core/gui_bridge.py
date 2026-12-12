@@ -202,6 +202,75 @@ class BundleExistsError(FileExistsError):
     the caller passes existing="replace" after the person confirmed."""
 
 
+def record_described_with(ws: Workspace, descriptions) -> None:
+    """Record on ``ws`` the provider, model and prompt of the newest description a later
+    `idt describe` could carry on with, as `idt describe` records after a run.
+
+    ``descriptions`` are the image items' descriptions, as GUI dicts or ImageDescription
+    objects (chats left out). A save from ImageDescriber recorded neither, so `idt
+    describe` and `idt describe --showgui` on a workspace described only in ImageDescriber
+    fell back to the configured default model, which may not be installed: "model
+    'minicpm-v4.6' not found" in 4.9.2 acceptance testing. Descriptions from no known
+    provider (written by hand) don't count as the model.
+
+    The writing itself is Workspace.record_prompt and record_described_with, the same
+    rules the command line records by. This only finds the newest description.
+    """
+    from .providers.registry import runs_on_command_line
+
+    newest = None
+    for d in descriptions:
+        def get(key, _d=d):
+            return _d.get(key) if isinstance(_d, dict) else getattr(_d, key, None)
+        if not (get("text") or "").strip():
+            continue
+        provider = get("provider") or ""
+        # Only a provider a later run can carry on with: not one typed by hand, and not
+        # one only ImageDescriber runs (MLX), which would hide an earlier one that can.
+        if not provider or not runs_on_command_line(provider):
+            continue
+        when = _when(get("created"))
+        if newest is None or when >= newest[0]:
+            # A picture Apple refused and then described with a fallback style records the
+            # style it asked for in prompt_fallback_from: that's the prompt chosen.
+            metadata = get("metadata") or {}
+            prompt = metadata.get("prompt_fallback_from") or get("prompt_style") or ""
+            newest = (when, provider, get("model") or "", prompt, get("custom_prompt") or "")
+    if newest:
+        _, provider, model, prompt_name, prompt_text = newest
+        ws.record_prompt(provider, prompt_name, prompt_text)
+        ws.record_described_with(provider, model)
+
+
+def _newest_with_text(descriptions: list) -> Optional[dict]:
+    """The newest of one item's descriptions that has text, or None."""
+    with_text = [d for d in descriptions if (d.get("text") or "").strip()]
+    return max(with_text, key=lambda d: _when(d.get("created")), default=None)
+
+
+def _when(created) -> float:
+    """A description's time as a timestamp, for finding the newest. The command line
+    stamps UTC with an offset and ImageDescriber local time without one, so comparing the
+    text picked the wrong one for hours a day. A time that won't parse counts as oldest."""
+    from datetime import datetime
+    try:
+        stamp = datetime.fromisoformat(str(created))
+    except (TypeError, ValueError):
+        return float("-inf")
+    try:
+        return stamp.timestamp()          # no offset: taken as local time, as ImageDescriber means
+    except (OverflowError, OSError, ValueError):
+        return float("-inf")
+
+
+def _image_descriptions(items: dict):
+    """Every description of the image items in a GUI workspace dict."""
+    for key, item in items.items():
+        if item.get("item_type", "image") == _CHAT_TYPE or str(key).startswith("chat:"):
+            continue
+        yield from item.get("descriptions") or []
+
+
 def gui_workspace_to_bundle(workspace_dict: dict, dest: Path,
                             copy_images: bool = True,
                             progress: Optional[Callable[[int, int, str], None]] = None,
@@ -241,9 +310,10 @@ def gui_workspace_to_bundle(workspace_dict: dict, dest: Path,
     ]
     ws.batch_state = workspace_dict.get("batch_state")
     ws.cached_ollama_models = workspace_dict.get("cached_ollama_models")
+    items = workspace_dict.get("items") or {}
+    record_described_with(ws, _image_descriptions(items))
     ws.save_manifest()
 
-    items = workspace_dict.get("items") or {}
     total = len(items)
     for done, (key, item) in enumerate(items.items(), start=1):
         item_type = item.get("item_type", "image")
@@ -752,8 +822,14 @@ class BundleCheckpointWriter:
             # survive; _save_bundle holds this lock for its manifest write too.
             ws = Workspace.open(bundle_path)
             ws.batch_state = batch_state
-            ws.has_any_descriptions = (ws.has_any_descriptions
-                                       or bool(gui_item.get("descriptions")))
+            # Through the one writer, from this item's newest description: setting only the
+            # flag left the factory defaults to be inherited if the app quit before its own
+            # save (4.9.2 review). Only when that newest one is itself from a provider the
+            # command line runs: otherwise an older description of this one picture could
+            # put back a provider newer pictures have moved on from.
+            newest = _newest_with_text(gui_item.get("descriptions") or [])
+            if newest is not None:
+                record_described_with(ws, [newest])
             ws.save_manifest()
             self._since_manifest = 0
             self._last_manifest = time.monotonic()
