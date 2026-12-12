@@ -105,6 +105,16 @@ def test_the_message_names_the_real_workspace_folder(monkeypatch, tmp_path):
     assert "~/Documents/idt" not in shown[0]
 
 
+@pytest.mark.parametrize("answer, goes_on", [("YES", True), ("NO", False), ("CANCEL", False)])
+def test_escape_backs_out_of_the_message(monkeypatch, answer, goes_on):
+    """A Yes/No box on Windows ignores Escape; with Cancel, Escape backs out like No."""
+    styles = []
+    monkeypatch.setattr(wx, "MessageBox", lambda text, caption, style, *a, **k:
+                        styles.append(style) or getattr(wx, answer))
+    assert Frame._ask_before_choosing_bundle(SimpleNamespace()) is goes_on
+    assert styles[0] & wx.CANCEL
+
+
 def test_no_processing_command_keeps_its_own_copy_of_the_message():
     source = (_ROOT / "imagedescriber" / "imagedescriber_wx.py").read_text(encoding="utf-8")
     assert source.count("Before processing") == 1

@@ -92,12 +92,14 @@ def test_the_newest_description_is_the_one_recorded(blank):
         "ollama", "moondream:latest", "brief")
 
 
-def test_no_descriptions_records_none(blank):
+@pytest.mark.parametrize("recorded", [False, True])
+def test_no_descriptions_leaves_the_record_as_it_was(blank, recorded):
+    """An empty description records nothing, and doesn't forget an earlier run either."""
     from idt_core.gui_bridge import record_described_with
     before = WorkspaceDefaults(**vars(blank.defaults))
-    blank.has_any_descriptions = True
+    blank.has_any_descriptions = recorded
     record_described_with(blank, [_desc("ollama", text="  ")])
-    assert blank.has_any_descriptions is False
+    assert blank.has_any_descriptions is recorded
     assert blank.defaults == before
 
 
@@ -119,9 +121,34 @@ def test_an_imagedescriber_only_provider_isnt_recorded(blank):
     """An MLX workspace would stop `idt describe` ("can't use 'mlx'") rather than carry on."""
     from idt_core.gui_bridge import record_described_with
     record_described_with(blank, [_desc("mlx", "some-mlx-model", "brief")])
-    assert blank.has_any_descriptions
+    assert not blank.has_any_descriptions, "nothing a later run can carry on with"
     assert blank.defaults.provider != "mlx"
     assert blank.defaults.model != "some-mlx-model"
+
+
+def test_an_mlx_description_doesnt_hide_an_earlier_one_that_can_carry_on(blank):
+    from idt_core.gui_bridge import record_described_with
+    record_described_with(blank, [
+        _desc("ollama", "moondream:latest", "brief", "2026-12-10T10:00:00"),
+        _desc("mlx", "some-mlx-model", "detailed", "2026-12-11T10:00:00"),
+    ])
+    assert blank.has_any_descriptions
+    assert (blank.defaults.provider, blank.defaults.model) == ("ollama", "moondream:latest")
+
+
+@pytest.mark.parametrize("provider", ["mlx", ""])     # only ImageDescriber; typed by hand
+def test_nothing_to_carry_on_with_leaves_the_configured_default(root, trip, monkeypatch,
+                                                                 provider):
+    """The review's case: with openai configured, an MLX-only or typed-only workspace
+    passed "ollama minicpm-v4.6", the factory defaults, to ImageDescriber."""
+    cfg = cfg_mod.UserConfig.load()
+    cfg.default_provider, cfg.default_model = "openai", "gpt-5-mini"
+    _described(root, trip, provider=provider, model="some-model")
+    args = _args()
+    chosen = cli_main._showgui_choices(trip, args)
+    assert chosen is args, "nothing passed on: ImageDescriber's own choice applies"
+    ws = Workspace.for_source(root, trip)
+    assert cli_main._choose_provider_and_model(_args(), ws, cfg)[0] == "openai"
 
 
 def test_windows_ai_leaves_the_prompt_alone(blank):

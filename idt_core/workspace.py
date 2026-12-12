@@ -714,14 +714,19 @@ class Workspace:
         self.defaults.prompt_text = prompt_text or ""
 
     def record_described_with(self, provider: str, model: Optional[str]) -> None:
-        """Record that the workspace has descriptions, and the provider and model of the
-        run that wrote them. A provider only ImageDescriber runs (MLX) isn't recorded: the
-        command line would refuse the workspace rather than carry on with it."""
+        """Record the provider and model of a run that wrote descriptions.
+
+        has_any_descriptions means exactly that a run's provider and model are recorded
+        here: it's how the command line knows to carry on with them rather than its
+        configured default. So a provider only ImageDescriber runs (MLX) changes nothing.
+        Recording it would make the command line refuse the workspace, and setting the flag
+        without it handed every later run the factory defaults ("model 'minicpm-v4.6' not
+        found", 4.9.2 review)."""
         from .providers.registry import capabilities_for, runs_on_command_line
 
-        self.has_any_descriptions = True
         if not runs_on_command_line(provider):
             return
+        self.has_any_descriptions = True
         self.defaults.provider = capabilities_for(provider).provider
         if model:
             self.defaults.model = model

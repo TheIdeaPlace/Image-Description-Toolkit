@@ -6030,14 +6030,17 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         """The message before the save window when processing an unsaved workspace: True
         for Yes. One copy for every processing command. Process Current Image kept an
         older one, which said "~/Documents/idt" whatever the workspace folder was, after
-        Process Undescribed Images was corrected (4.9.2 acceptance testing)."""
+        Process Undescribed Images was corrected (4.9.2 acceptance testing).
+
+        Cancel as well as Yes and No, and both back out: a Yes/No box on Windows ignores
+        Escape, so Escape here used to do nothing at all (4.9.2 review)."""
         result = wx.MessageBox(
             "Before processing, choose where to save the workspace bundle (.idtw). "
             "ImageDescriber and the idt command line both use it.\n\n"
             f"The next window starts in {get_default_workspaces_root()}.\n\n"
             "Continue?",
             "Save Workspace Bundle",
-            wx.YES_NO | wx.ICON_QUESTION,
+            wx.YES_NO | wx.CANCEL | wx.ICON_QUESTION,
             self,
         )
         return result == wx.YES

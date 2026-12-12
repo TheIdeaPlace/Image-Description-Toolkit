@@ -203,8 +203,8 @@ class BundleExistsError(FileExistsError):
 
 
 def record_described_with(ws: Workspace, descriptions) -> None:
-    """Record on ``ws`` whether it has descriptions, and the provider, model and prompt of
-    the newest one, as `idt describe` records after a run.
+    """Record on ``ws`` the provider, model and prompt of the newest description a later
+    `idt describe` could carry on with, as `idt describe` records after a run.
 
     ``descriptions`` are the image items' descriptions, as GUI dicts or ImageDescription
     objects (chats left out). A save from ImageDescriber recorded neither, so `idt
@@ -216,18 +216,18 @@ def record_described_with(ws: Workspace, descriptions) -> None:
     The writing itself is Workspace.record_prompt and record_described_with, the same
     rules the command line records by. This only finds the newest description.
     """
-    from .providers.registry import capabilities_for
+    from .providers.registry import runs_on_command_line
 
-    any_text = False
     newest = None
     for d in descriptions:
         def get(key, _d=d):
             return _d.get(key) if isinstance(_d, dict) else getattr(_d, key, None)
         if not (get("text") or "").strip():
             continue
-        any_text = True
         provider = get("provider") or ""
-        if not provider or capabilities_for(provider).provider == "unknown":
+        # Only a provider a later run can carry on with: not one typed by hand, and not
+        # one only ImageDescriber runs (MLX), which would hide an earlier one that can.
+        if not provider or not runs_on_command_line(provider):
             continue
         when = _when(get("created"))
         if newest is None or when >= newest[0]:
@@ -240,7 +240,6 @@ def record_described_with(ws: Workspace, descriptions) -> None:
         _, provider, model, prompt_name, prompt_text = newest
         ws.record_prompt(provider, prompt_name, prompt_text)
         ws.record_described_with(provider, model)
-    ws.has_any_descriptions = any_text
 
 
 def _when(created) -> float:
@@ -817,8 +816,10 @@ class BundleCheckpointWriter:
             # survive; _save_bundle holds this lock for its manifest write too.
             ws = Workspace.open(bundle_path)
             ws.batch_state = batch_state
-            ws.has_any_descriptions = (ws.has_any_descriptions
-                                       or bool(gui_item.get("descriptions")))
+            # Through the one writer, from this item's newest description: setting only the
+            # flag left the factory defaults to be inherited if the app quit before its own
+            # save (4.9.2 review).
+            record_described_with(ws, gui_item.get("descriptions") or [])
             ws.save_manifest()
             self._since_manifest = 0
             self._last_manifest = time.monotonic()
