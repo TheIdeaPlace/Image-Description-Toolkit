@@ -694,6 +694,38 @@ class Workspace:
         ws.cli_commands = data.get("cli_commands", [])
         return ws
 
+    # ----- what the workspace was described with ----- #
+    #
+    # The one writer of self.defaults' provider, model and prompt, for the command line and
+    # ImageDescriber alike. A later run carries on with them, so the two must record them by
+    # the same rules. Each writing them its own way caused one bug after another: "claude"
+    # vs "anthropic" (#454), a model sent to another provider (#454), whose default model it
+    # was (#455), and in 4.9.2 an MLX workspace that stopped the command line, Windows AI's
+    # "none" inherited as a prompt, and Apple's fallback style taken for the chosen prompt.
+
+    def record_prompt(self, provider: str, prompt_name: str, prompt_text: str = "") -> None:
+        """Record the prompt a run used, if the provider takes one. Windows AI takes none
+        (its kinds of description are models), so a later provider would inherit "none"."""
+        from .providers.registry import uses_prompt
+
+        if not prompt_name or not uses_prompt(provider) or prompt_name.lower() == "none":
+            return
+        self.defaults.prompt_name = prompt_name
+        self.defaults.prompt_text = prompt_text or ""
+
+    def record_described_with(self, provider: str, model: Optional[str]) -> None:
+        """Record that the workspace has descriptions, and the provider and model of the
+        run that wrote them. A provider only ImageDescriber runs (MLX) isn't recorded: the
+        command line would refuse the workspace rather than carry on with it."""
+        from .providers.registry import capabilities_for, runs_on_command_line
+
+        self.has_any_descriptions = True
+        if not runs_on_command_line(provider):
+            return
+        self.defaults.provider = capabilities_for(provider).provider
+        if model:
+            self.defaults.model = model
+
     # ----- manifest ----- #
     def save_manifest(self) -> None:
         self.modified = _now()

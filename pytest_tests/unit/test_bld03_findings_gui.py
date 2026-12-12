@@ -75,6 +75,24 @@ def test_imagedescribers_save_says_when_the_save_window_was_cancelled():
     assert Frame.on_save(frame, None) is True
 
 
+@pytest.mark.parametrize("changed", [{}, {"a.jpg": {}}])     # no progress window; one
+def test_a_failed_save_into_the_open_workspace_counts_as_not_saved(tmp_path, changed):
+    """OneDrive holding a file, or a full disk: the close must not go ahead."""
+    from idt_core.workspace import Workspace
+    bundle = Workspace.create(tmp_path / "Trip").path
+    frame = SimpleNamespace(
+        workspace_file=bundle,
+        workspace=SimpleNamespace(to_dict=lambda: {"items": {}}),
+        _checkpointer=SimpleNamespace(snapshot_seq=lambda: 0),
+        _items_needing_save=lambda items: changed,
+        _save_bundle=lambda **k: False,
+        _run_with_progress=lambda stage, total, work: work(lambda *a: None),
+    )
+    assert Frame.on_save_workspace(frame, None) is False
+    frame._save_bundle = lambda **k: True
+    assert Frame.on_save_workspace(frame, None) is True
+
+
 # ----- one save message for every processing command ----- #
 
 def test_the_message_names_the_real_workspace_folder(monkeypatch, tmp_path):

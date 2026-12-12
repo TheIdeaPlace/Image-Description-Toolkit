@@ -66,30 +66,90 @@ def test_a_save_from_imagedescriber_records_what_described_it(root, trip):
         "claude", "claude-haiku-5-5", "detailed")
 
 
-def test_the_newest_description_is_the_one_recorded():
+def _desc(provider, model="", prompt="", created="2026-12-11T10:00:00", text="A door.",
+          **metadata):
+    return {"text": text, "provider": provider, "model": model, "prompt_style": prompt,
+            "created": created, "metadata": metadata}
+
+
+@pytest.fixture
+def blank(tmp_path):
+    """A new workspace, with "narrative" as the prompt a run chose earlier."""
+    ws = Workspace.create(tmp_path / "Blank")
+    ws.defaults.prompt_name = "narrative"
+    return ws
+
+
+def test_the_newest_description_is_the_one_recorded(blank):
     from idt_core.gui_bridge import record_described_with
-    ws = SimpleNamespace(has_any_descriptions=False,
-                         defaults=WorkspaceDefaults())
-    record_described_with(ws, [
-        {"text": "Newer.", "provider": "ollama", "model": "moondream:latest",
-         "prompt_style": "brief", "created": "2026-12-11T10:00:00"},
-        {"text": "Older.", "provider": "openai", "model": "gpt-5-mini",
-         "prompt_style": "detailed", "created": "2026-12-01T10:00:00"},
-        {"text": "Typed by hand.", "provider": "", "model": "",
-         "prompt_style": "", "created": "2026-12-12T10:00:00"},
+    record_described_with(blank, [
+        _desc("ollama", "moondream:latest", "brief", "2026-12-11T10:00:00"),
+        _desc("openai", "gpt-5-mini", "detailed", "2026-12-01T10:00:00"),
+        _desc("", created="2026-12-12T10:00:00", text="Typed by hand."),
     ])
-    assert ws.has_any_descriptions
-    assert (ws.defaults.provider, ws.defaults.model, ws.defaults.prompt_name) == (
+    assert blank.has_any_descriptions
+    assert (blank.defaults.provider, blank.defaults.model, blank.defaults.prompt_name) == (
         "ollama", "moondream:latest", "brief")
 
 
-def test_no_descriptions_records_none():
+def test_no_descriptions_records_none(blank):
     from idt_core.gui_bridge import record_described_with
-    from idt_core.workspace import WorkspaceDefaults
-    ws = SimpleNamespace(has_any_descriptions=True, defaults=WorkspaceDefaults())
-    record_described_with(ws, [{"text": "  ", "provider": "ollama"}])
-    assert ws.has_any_descriptions is False
-    assert ws.defaults == WorkspaceDefaults()
+    before = WorkspaceDefaults(**vars(blank.defaults))
+    blank.has_any_descriptions = True
+    record_described_with(blank, [_desc("ollama", text="  ")])
+    assert blank.has_any_descriptions is False
+    assert blank.defaults == before
+
+
+def test_newest_is_by_time_not_text(blank):
+    """The command line stamps UTC with an offset, ImageDescriber local time without one.
+    A description from three hours ago in UTC must not beat one from now in local time."""
+    from datetime import datetime, timedelta, timezone
+    from idt_core.gui_bridge import record_described_with
+    now_local = datetime.now()
+    earlier_utc = (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat()
+    record_described_with(blank, [
+        _desc("ollama", "moondream:latest", "brief", earlier_utc),
+        _desc("openai", "gpt-5-mini", "detailed", now_local.isoformat()),
+    ])
+    assert blank.defaults.provider == "openai"
+
+
+def test_an_imagedescriber_only_provider_isnt_recorded(blank):
+    """An MLX workspace would stop `idt describe` ("can't use 'mlx'") rather than carry on."""
+    from idt_core.gui_bridge import record_described_with
+    record_described_with(blank, [_desc("mlx", "some-mlx-model", "brief")])
+    assert blank.has_any_descriptions
+    assert blank.defaults.provider != "mlx"
+    assert blank.defaults.model != "some-mlx-model"
+
+
+def test_windows_ai_leaves_the_prompt_alone(blank):
+    """Windows AI's descriptions say "none"; a later provider must not inherit it."""
+    from idt_core.gui_bridge import record_described_with
+    record_described_with(blank, [_desc("windows-ai", "accessible", "none")])
+    assert (blank.defaults.provider, blank.defaults.model) == ("windows-ai", "accessible")
+    assert blank.defaults.prompt_name == "narrative"
+
+
+def test_apples_fallback_style_isnt_taken_for_the_chosen_prompt(blank):
+    from idt_core.gui_bridge import record_described_with
+    record_described_with(blank, [
+        _desc("apple", "system", "technical", prompt_fallback_from="artistic")])
+    assert blank.defaults.prompt_name == "artistic"
+
+
+def test_the_command_line_and_imagedescriber_record_alike(tmp_path):
+    """One writer: a run recorded by either is read back the same way."""
+    from idt_core.gui_bridge import record_described_with
+    by_cli = Workspace.create(tmp_path / "Cli")
+    by_cli.record_prompt("anthropic", "detailed")
+    by_cli.record_described_with("anthropic", "claude-haiku-5-5")
+    by_gui = Workspace.create(tmp_path / "Gui")
+    record_described_with(by_gui, [_desc("claude", "claude-haiku-5-5", "detailed")])
+    pick = lambda ws: (ws.defaults.provider, ws.defaults.model, ws.defaults.prompt_name)
+    assert pick(by_cli) == pick(by_gui) == ("claude", "claude-haiku-5-5", "detailed")
+    assert cli_main._cli_provider(by_cli.defaults.provider) == "anthropic"
 
 
 def _args(**given):

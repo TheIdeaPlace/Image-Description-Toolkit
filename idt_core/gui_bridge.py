@@ -212,8 +212,10 @@ def record_described_with(ws: Workspace, descriptions) -> None:
     fell back to the configured default model, which may not be installed: "model
     'minicpm-v4.6' not found" in 4.9.2 acceptance testing. Descriptions from no known
     provider (written by hand) don't count as the model.
+
+    The writing itself is Workspace.record_prompt and record_described_with, the same
+    rules the command line records by. This only finds the newest description.
     """
-    from dataclasses import replace
     from .providers.registry import capabilities_for
 
     any_text = False
@@ -227,17 +229,33 @@ def record_described_with(ws: Workspace, descriptions) -> None:
         provider = get("provider") or ""
         if not provider or capabilities_for(provider).provider == "unknown":
             continue
-        created = str(get("created") or "")
-        if newest is None or created >= newest[0]:
-            newest = (created, provider, get("model") or "", get("prompt_style") or "",
-                      get("custom_prompt") or "")
-    ws.has_any_descriptions = any_text
+        when = _when(get("created"))
+        if newest is None or when >= newest[0]:
+            # A picture Apple refused and then described with a fallback style records the
+            # style it asked for in prompt_fallback_from: that's the prompt chosen.
+            metadata = get("metadata") or {}
+            prompt = metadata.get("prompt_fallback_from") or get("prompt_style") or ""
+            newest = (when, provider, get("model") or "", prompt, get("custom_prompt") or "")
     if newest:
         _, provider, model, prompt_name, prompt_text = newest
-        ws.defaults = replace(ws.defaults, provider=provider,
-                              model=model or ws.defaults.model,
-                              prompt_name=prompt_name or ws.defaults.prompt_name,
-                              prompt_text=prompt_text)
+        ws.record_prompt(provider, prompt_name, prompt_text)
+        ws.record_described_with(provider, model)
+    ws.has_any_descriptions = any_text
+
+
+def _when(created) -> float:
+    """A description's time as a timestamp, for finding the newest. The command line
+    stamps UTC with an offset and ImageDescriber local time without one, so comparing the
+    text picked the wrong one for hours a day. A time that won't parse counts as oldest."""
+    from datetime import datetime
+    try:
+        stamp = datetime.fromisoformat(str(created))
+    except (TypeError, ValueError):
+        return float("-inf")
+    try:
+        return stamp.timestamp()          # no offset: taken as local time, as ImageDescriber means
+    except (OverflowError, OSError, ValueError):
+        return float("-inf")
 
 
 def _image_descriptions(items: dict):

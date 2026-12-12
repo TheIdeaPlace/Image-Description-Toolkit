@@ -339,6 +339,17 @@ def list_providers() -> List[str]:
     return sorted(_REGISTRY)
 
 
+#: Providers `idt describe` can run, by canonical name. The rest (MLX, Ollama Cloud) run
+#: only in ImageDescriber. The command line's own keys are in cli/main.py's
+#: _PROVIDER_CHOICES, where Claude is "anthropic".
+COMMAND_LINE_PROVIDERS = ("apple", "claude", "claude-code", "ollama", "openai", "windows-ai")
+
+
+def runs_on_command_line(provider_name: str) -> bool:
+    """True if `idt describe` can run this provider."""
+    return capabilities_for(provider_name).provider in COMMAND_LINE_PROVIDERS
+
+
 def can_chat(provider_name: str) -> bool:
     """True if the provider can hold a conversation. Unknown names are given the benefit of the
     doubt, as :func:`capabilities_for` gives them an all-default record."""

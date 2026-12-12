@@ -97,16 +97,20 @@ sending them, in ImageDescriber and on the command line.
   `idt describe` does. Before, it started a new workspace and described everything again.
   It adds pictures new to the folder, subfolders included, and uses the workspace's
   provider, model and prompt unless you give others. Before, it used ImageDescriber's
-  default model, which might not be installed. One limit: if that workspace keeps copies of
-  your pictures, pictures added to the folder since the last run aren't picked up yet
-  (#542).
+  default model, which might not be installed. On a folder with no workspace yet, it now
+  describes the subfolders too, as `idt describe` always has.
+  - Limits: if that workspace keeps copies of your pictures, pictures added to the folder
+    since the last run aren't picked up yet (#542). A custom prompt you typed isn't carried
+    on; give it again.
 - **Workspaces saved in ImageDescriber remember what described them.** `idt describe` on a
   workspace described in ImageDescriber now carries on with the same provider, model and
   prompt, as it does for one it described itself. Before, it used the configured default.
-- **Cancelling a save no longer closes ImageDescriber.** If you chose Yes at "Save before
-  closing?" and then cancelled the save window, ImageDescriber closed anyway and the
-  unsaved work was lost. Now it stays open. The same goes for opening or starting a
-  workspace with unsaved changes.
+  A workspace last described with MLX, which runs only in ImageDescriber, keeps the
+  provider it had before.
+- **Cancelling or failing to save no longer closes ImageDescriber.** If you chose Yes at
+  "Save before closing?" and then cancelled the save window, or the save failed,
+  ImageDescriber closed anyway and the unsaved work was lost. Now it stays open. The same
+  goes for opening a workspace, starting a new one, or starting a chat with unsaved changes.
 - **Process Current Image names the real workspace folder** in its message before the save
   window, as the other processing commands already did. It used to say the workspace goes
   in `~/Documents/idt` even if you'd chosen another folder.

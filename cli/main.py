@@ -913,8 +913,7 @@ def cmd_describe(args):
 
     # Save prompt/geocode now; provider+model only saved after a successful run
     # so a completely-failed run doesn't poison the workspace with a bad provider.
-    if _uses_prompt(provider_name):
-        ws.defaults.prompt_name = prompt_name
+    ws.record_prompt(provider_name, prompt_name)
     ws.geocode_enabled = bool(args.geocode)
     ws.save_manifest()
 
@@ -1016,9 +1015,7 @@ def cmd_describe(args):
         _set_console_title(f"IDT - Image Description Complete ({described} of {_total})")
 
     if described > 0:
-        ws.defaults.provider = provider_name
-        ws.defaults.model = model
-        ws.has_any_descriptions = True
+        ws.record_described_with(provider_name, model)
         ws.save_manifest()
 
     if args.embed and described > 0:
@@ -1383,8 +1380,7 @@ def _cmd_describe_stdin(args):
         print(f"Images:    {len(items)} from stdin")
         print()
 
-    if _uses_prompt(provider_name):
-        ws.defaults.prompt_name = prompt_name
+    ws.record_prompt(provider_name, prompt_name)
     ws.geocode_enabled = bool(args.geocode)
     ws.save_manifest()
 
@@ -1417,9 +1413,7 @@ def _cmd_describe_stdin(args):
     _report_halt(pipeline, ws, redescribe=args.redescribe)
 
     if described > 0:
-        ws.defaults.provider = provider_name
-        ws.defaults.model = model
-        ws.has_any_descriptions = True
+        ws.record_described_with(provider_name, model)
         ws.save_manifest()
 
     # A path piped in that doesn't exist was asked for and not described, so it
@@ -1565,9 +1559,7 @@ def cmd_download(args):
         _report_halt(pipeline, ws, redescribe=args.redescribe)
 
         if described > 0:
-            ws.defaults.provider = provider_name
-            ws.defaults.model = model
-            ws.has_any_descriptions = True
+            ws.record_described_with(provider_name, model)
             ws.save_manifest()
 
         if described > 0 and args.embed:
@@ -1672,8 +1664,7 @@ def cmd_video(args):
             print(f"Describing {total_frames} frames with {provider_name} / {model}...")
             print()
 
-        if _uses_prompt(provider_name):
-            ws.defaults.prompt_name = prompt_name
+        ws.record_prompt(provider_name, prompt_name)
         ws.save_manifest()
 
         options = RunOptions(
@@ -1699,9 +1690,7 @@ def cmd_video(args):
         _report_halt(pipeline, ws, redescribe=args.redescribe)
 
         if described > 0:
-            ws.defaults.provider = provider_name
-            ws.defaults.model = model
-            ws.has_any_descriptions = True
+            ws.record_described_with(provider_name, model)
             ws.save_manifest()
 
         # A video whose frames couldn't be extracted is a failure too.
@@ -2735,8 +2724,7 @@ def cmd_watch(args):
         print(f"Interval:  {args.interval}s  prompt: {_prompt_label(provider_name, model, prompt_name)}")
         print("Press Ctrl+C to stop.\n")
 
-    if _uses_prompt(provider_name):
-        ws.defaults.prompt_name = prompt_name
+    ws.record_prompt(provider_name, prompt_name)
     ws.save_manifest()
     options = RunOptions(
         prompt_name=prompt_name,
@@ -2769,9 +2757,7 @@ def cmd_watch(args):
                 print(f"Error: {event.item.display_name}: {event.error}", file=sys.stderr)
         _report_halt(pipeline, ws, redescribe=False, watching=True)
         if any(i.described for i in new_items):
-            ws.defaults.provider = provider_name
-            ws.defaults.model = model
-            ws.has_any_descriptions = True
+            ws.record_described_with(provider_name, model)
             ws.save_manifest()
 
     def _add_source_images(paths) -> list:

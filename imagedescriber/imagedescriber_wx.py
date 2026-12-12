@@ -5694,14 +5694,18 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
             if total == 0 and bundle_there:
                 # Nothing to write but the manifest: quick, so no progress dialog
                 # (one with a total of 0 reads as "unknown" to a screen reader).
-                self._save_bundle(ws_dict=ws_dict, snap_seq=snap_seq)
-                return True
-            self._run_with_progress(
-                "Saving workspace", total,
-                lambda cb: self._save_bundle(progress=cb, ws_dict=ws_dict,
-                                             snap_seq=snap_seq),
-            )
-            return True
+                return bool(self._save_bundle(ws_dict=ws_dict, snap_seq=snap_seq))
+            try:
+                return bool(self._run_with_progress(
+                    "Saving workspace", total,
+                    lambda cb: self._save_bundle(progress=cb, ws_dict=ws_dict,
+                                                 snap_seq=snap_seq),
+                ))
+            except Exception as exc:                                # noqa: BLE001
+                # _save_bundle reports its own failures; this is the progress window's.
+                logger.error(f"Save failed: {exc}", exc_info=True)
+                show_error(self, f"Error saving workspace bundle:\n{exc}")
+                return False
         return bool(self._prompt_and_create_bundle("Save Workspace"))
 
     # ---- Saving only what changed -------------------------------------------
@@ -5737,8 +5741,12 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         return {key: item for key, item in items.items()
                 if known.get(key) != self._item_fingerprint(item)}
 
-    def _save_bundle(self, progress=None, ws_dict=None, snap_seq=None) -> None:
-        """Persist the current workspace to its open .idtw bundle.
+    def _save_bundle(self, progress=None, ws_dict=None, snap_seq=None) -> bool:
+        """Persist the current workspace to its open .idtw bundle. True if it was saved.
+
+        False when saving failed (it says so in an error box), so "Save before closing?"
+        doesn't go on and close: a failed save into a bundle in OneDrive, or on a full
+        disk, used to count as saved and the work was lost (4.9.2 review).
 
         Args:
             progress: Optional callback progress(done, total, name) invoked after
@@ -5755,7 +5763,7 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
                 writer, so neither overwrites a newer copy of an item.
         """
         if not self.workspace_file:
-            return
+            return False
 
         off_thread = progress is not None
 
@@ -5770,14 +5778,26 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         try:
             from idt_core.workspace import Workspace
             from idt_core.gui_bridge import (gui_item_to_ws_item, sidecar_name_index,
-                                             _gui_chat_item_to_bundle)
+                                             _gui_chat_item_to_bundle, _image_descriptions,
+                                             record_described_with)
         except ImportError:
-            return
+            return False
         # Before Workspace.open, which quietly creates an empty bundle when the
         # folder is gone (renamed or deleted in Explorer, a OneDrive conflict):
         # then nothing is on disk, and every item must be written.
         bundle_was_there = Workspace.is_bundle(bundle_path)
         try:
+            # The snapshot first: the manifest below reads its descriptions. Off the main
+            # thread the live items can change under a walk of them while a batch runs.
+            if ws_dict is None:
+                snap_seq = self._checkpointer.snapshot_seq()
+                ws_dict = self.workspace.to_dict()
+            elif snap_seq is None:
+                # Unnumbered snapshot: treat it as older than any checkpoint
+                # so it never overwrites a description the writer has saved.
+                snap_seq = 0
+            all_items = ws_dict.get("items") or {}
+
             # Hold the checkpoint lock across this read-modify-write of the
             # manifest: the batch writer refreshes the same file, and an
             # interleaving would put back its stale defaults over ours.
@@ -5793,25 +5813,11 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
                 # newest one, as `idt describe` records them. Before, only a batch still in
                 # progress (batch_state) set the model, so a finished workspace kept the
                 # default and `idt describe --showgui` asked for a model the PC didn't have.
-                from idt_core.gui_bridge import record_described_with
-                record_described_with(ws, (
-                    d
-                    for item in self.workspace.items.values()
-                    if not getattr(item, 'file_path', '').startswith("chat:")
-                    for d in (item.descriptions or [])
-                ))
+                record_described_with(ws, _image_descriptions(all_items))
 
                 ws.save_manifest()
                 self._checkpointer.note_manifest(bundle_path)
 
-            if ws_dict is None:
-                snap_seq = self._checkpointer.snapshot_seq()
-                ws_dict = self.workspace.to_dict()
-            elif snap_seq is None:
-                # Unnumbered snapshot: treat it as older than any checkpoint
-                # so it never overwrites a description the writer has saved.
-                snap_seq = 0
-            all_items = ws_dict.get("items") or {}
             # One walk of descriptions/ instead of one per item without a sidecar.
             index = sidecar_name_index(ws)
             gui_items = (self._items_needing_save(all_items) if bundle_was_there
@@ -5864,9 +5870,11 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
             _ui(self.clear_modified)
             _ui(self.SetStatusText, f"Saved: {bundle_path.name}", 0)
             logger.info(f"Saved bundle: {bundle_path} ({total_items} changed items written)")
+            return True
         except Exception as exc:
             logger.error(f"Bundle save failed: {exc}", exc_info=True)
             _ui(show_error, self, f"Error saving workspace bundle:\n{exc}")
+            return False
 
     def _workspace_logs_dir(self):
         """Return the logs/ dir inside the .idtw bundle, or None."""
@@ -9011,8 +9019,9 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
                     dlg.Destroy()
                     if result == wx.ID_CANCEL:
                         return
-                    if result == wx.ID_YES:
-                        self.on_save_workspace(None)
+                    # A cancelled or failed save stops here, as Cancel does.
+                    if result == wx.ID_YES and not self.on_save_workspace(None):
+                        return
 
                 # Create a new chat ImageItem in the workspace
                 from datetime import datetime as _dt
