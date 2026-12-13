@@ -269,6 +269,7 @@ if getattr(sys, 'frozen', False):
         DirectorySelectionDialog,
         ApiKeyDialog,
         ProcessingOptionsDialog,
+        geocode_setting,
         ImageDetailDialog,
         VideoExtractionDialog,
         ExportHtmlGalleryDialog,
@@ -317,6 +318,7 @@ else:
             DirectorySelectionDialog,
             ApiKeyDialog,
             ProcessingOptionsDialog,
+            geocode_setting,
             ImageDetailDialog,
             VideoExtractionDialog,
             ExportHtmlGalleryDialog,
@@ -364,6 +366,7 @@ else:
             DirectorySelectionDialog,
             ApiKeyDialog,
             ProcessingOptionsDialog,
+            geocode_setting,
             ImageDetailDialog,
             VideoExtractionDialog,
             ExportHtmlGalleryDialog,
@@ -4090,8 +4093,7 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         # ImageDescriber gives (4.9.2 testing), and turned the setting off as well.
         if geocode is None:
             # The same reading as Processing Options' Geocode box.
-            geocode = self.config.get('geocode_enabled') or \
-                self.config.get('metadata', {}).get('geocoding', {}).get('enabled', False)
+            geocode = geocode_setting(self.config)
         else:
             self.config['geocode_enabled'] = bool(geocode)
         options = {
@@ -6076,9 +6078,12 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         that window and focus goes back to it, rather than to the main window behind it.
         """
         if focus is self._NO_FOCUS:
-            # Where focus was when this progress window opened; nothing from an older one.
+            # Where focus was when this progress window opened; with none open (a quick
+            # save of an unchanged workspace, typed text in the editor and Ctrl+S), where
+            # it is now, before any box takes it. That case went to the image tree
+            # (4.9.2 testing, 5 of 5).
             focus = (getattr(self, "_focus_before_progress", None)
-                     if self._progress_pump_depth > 0 else None)
+                     if self._progress_pump_depth > 0 else wx.Window.FindFocus())
         if self._progress_pump_depth > 0:
             wx.CallLater(100, self._report_save_error, bundle_name, exc, focus)
             return

@@ -100,6 +100,9 @@ def boxes(monkeypatch):
     monkeypatch.setattr(imagedescriber_wx, "show_error",
                         lambda parent, text, title="": shown.append((parent, text, title)))
     monkeypatch.setattr(wx, "CallAfter", lambda fn, *a, **k: fn(*a, **k))
+    # Nothing has focus unless a test says so (a report with no progress window open
+    # asks where focus is now).
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: None))
     return shown
 
 
