@@ -788,6 +788,8 @@ class BatchProgressDialog(wx.Dialog):
         # nothing NVDA reads: it said nothing at all when a batch finished (4.9.2
         # testing, 2 of 2; #409). Through the Close button and back, the list's focus
         # event reads the "Batch Complete!" line. No screen reader is detected.
+        # Decided for 4.9.2 over focusing Close alone, which says only "Close button",
+        # and a UI Automation notification, which NVDA ignores from wx windows (#438).
         self.stop_button.SetFocus()
         wx.CallLater(150, self._focus_completion_line)
 
@@ -800,7 +802,14 @@ class BatchProgressDialog(wx.Dialog):
         return self.stats_list.GetCount() - 1
 
     def _focus_completion_line(self) -> None:
-        if not self or not self.IsShown():
+        """The second half of the bounce, only if nothing has moved focus meanwhile: a
+        save error's box, Tab, or the person switching away. Without that check it pulled
+        focus to this window from behind a message box (4.9.2 review)."""
+        try:
+            if (not self or not self.IsShown() or not self.IsEnabled()
+                    or wx.Window.FindFocus() is not self.stop_button):
+                return
+        except RuntimeError:                   # destroyed meanwhile
             return
         row = self._completion_line()
         if row >= 0:

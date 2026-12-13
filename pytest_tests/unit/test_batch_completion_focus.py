@@ -60,6 +60,9 @@ def test_focus_goes_to_the_summary_through_a_real_focus_change(owner, monkeypatc
         focused = []
         monkeypatch.setattr(dlg.stop_button, "SetFocus", lambda: focused.append("Close"))
         monkeypatch.setattr(dlg.stats_list, "SetFocus", lambda: focused.append("list"))
+        monkeypatch.setattr(dlg, "IsEnabled", lambda: True)
+        # Still on Close when the timer fires, as when nothing else happened.
+        monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: dlg.stop_button))
         monkeypatch.setattr(wx, "CallLater", lambda ms, fn, *a: fn(*a))
         dlg.focus_completion()
         assert focused == ["Close", "list"]
@@ -67,6 +70,23 @@ def test_focus_goes_to_the_summary_through_a_real_focus_change(owner, monkeypatc
         assert "Batch Complete" in dlg.stats_list.GetString(row)
         assert "3 images described" in dlg.stats_list.GetString(row + 1)
         assert dlg.GetTitle().startswith("Batch Complete")
+    finally:
+        dlg.Destroy()
+
+
+@pytest.mark.parametrize("elsewhere", ["list", None])
+def test_focus_moved_meanwhile_isnt_pulled_back(owner, monkeypatch, elsewhere):
+    """A save error's box, Tab or switching away within the bounce: the second half
+    doesn't pull focus back to the list (4.9.2 review)."""
+    frame, wx = owner
+    dlg = _finished(frame)
+    try:
+        focused = []
+        monkeypatch.setattr(dlg.stats_list, "SetFocus", lambda: focused.append("list"))
+        now = dlg.stats_list if elsewhere == "list" else None
+        monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: now))
+        dlg._focus_completion_line()
+        assert focused == []
     finally:
         dlg.Destroy()
 

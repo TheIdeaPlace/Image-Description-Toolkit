@@ -269,6 +269,7 @@ if getattr(sys, 'frozen', False):
         DirectorySelectionDialog,
         ApiKeyDialog,
         ProcessingOptionsDialog,
+        geocode_setting,
         ImageDetailDialog,
         VideoExtractionDialog,
         ExportHtmlGalleryDialog,
@@ -317,6 +318,7 @@ else:
             DirectorySelectionDialog,
             ApiKeyDialog,
             ProcessingOptionsDialog,
+            geocode_setting,
             ImageDetailDialog,
             VideoExtractionDialog,
             ExportHtmlGalleryDialog,
@@ -364,6 +366,7 @@ else:
             DirectorySelectionDialog,
             ApiKeyDialog,
             ProcessingOptionsDialog,
+            geocode_setting,
             ImageDetailDialog,
             VideoExtractionDialog,
             ExportHtmlGalleryDialog,
@@ -4090,7 +4093,7 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         # ImageDescriber gives (4.9.2 testing), and turned the setting off as well.
         if geocode is None:
             # The same reading as Processing Options' Geocode box.
-            geocode = ProcessingOptionsDialog.geocode_setting(self.config)
+            geocode = geocode_setting(self.config)
         else:
             self.config['geocode_enabled'] = bool(geocode)
         options = {

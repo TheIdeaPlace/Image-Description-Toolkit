@@ -37,7 +37,7 @@ Options = dialogs_wx.ProcessingOptionsDialog
     ({}, False),
 ])
 def test_a_saved_off_stays_off(config, expected):
-    assert Options.geocode_setting(config) is expected
+    assert dialogs_wx.geocode_setting(config) is expected
 
 
 # ----- tab keys, without a window ----- #
@@ -136,16 +136,24 @@ def test_a_quick_save_failing_returns_focus_to_the_editor(monkeypatch):
 
 @pytest.mark.skipif(sys.platform == "darwin", reason="Windows mnemonics")
 def test_the_real_dialog_opens_each_tab_by_its_key(monkeypatch):
+    """Through the dialog's own event handler, as a key press arrives: this fails if the
+    hook isn't bound. Focus goes to the tab's first control: Skip images on General, the
+    provider on AI Model."""
     app = wx.App.Get() or wx.App(False)
+    focused = []
     monkeypatch.setattr(wx, "CallAfter", lambda fn, *a: fn(*a))
     dlg = Options({}, parent=None)
+    monkeypatch.setattr(Options, "_focus_first_control",
+                        staticmethod(lambda panel: focused.append(Options._first_control(panel))))
     try:
-        for letter, page in (("I", 1), ("G", 0)):
+        for letter, page, first in (("I", 1, "provider_choice"), ("G", 0, "skip_existing_cb")):
             event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
             event.SetKeyCode(ord(letter))
             event.SetAltDown(True)
-            dlg._on_tab_mnemonic(event)
+            event.SetEventObject(dlg)
+            dlg.GetEventHandler().ProcessEvent(event)
             assert dlg.notebook.GetSelection() == page
+            assert focused[-1] is getattr(dlg, first)
     finally:
         dlg.Destroy()
         assert app is not None

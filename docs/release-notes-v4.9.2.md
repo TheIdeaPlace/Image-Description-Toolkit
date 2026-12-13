@@ -130,12 +130,13 @@ sending them, in ImageDescriber and on the command line.
   opens AI Model, with focus on the tab's first control. Screen readers announced tab keys
   before, but pressing them did nothing, and the AI Model tab's was Alt+A, which Apply also
   uses. Apply no longer shows an "Applied" message, as Windows' own Apply buttons don't.
-- **Apply can turn geocoding off.** Unchecking Geocode and pressing Apply or OK was
-  forgotten: the box came back checked the next time.
-- **The end of a batch is announced.** When a batch finishes, focus moves to the batch
-  window's "Batch Complete!" line, so JAWS and NVDA both read it. Before, NVDA said
-  nothing. Close is now the default button, so Enter closes the window, as Escape already
-  did.
+- **Apply can turn geocoding off.** Unchecking Geocode and pressing Apply or OK now keeps
+  it off for the rest of the session. Before, the box came back checked the next time
+  Processing Options opened.
+- **NVDA announces the end of a batch too.** When every picture in a batch is described,
+  focus moves to the batch window's "Batch Complete!" line, and both JAWS and NVDA read it.
+  In 4.9.1 NVDA said nothing, because focus was already in that list. Close is now the
+  default button, so Enter closes the finished window, as Escape already did.
 - **Process Current Image names the real workspace folder** in its message before the save
   window, as the other processing commands already did. It used to say the workspace goes
   in `~/Documents/idt` even if you'd chosen another folder. That message now has a Cancel

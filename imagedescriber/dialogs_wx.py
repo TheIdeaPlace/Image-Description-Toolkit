@@ -828,6 +828,16 @@ class FollowupQuestionDialog(wx.Dialog):
         }
 
 
+def geocode_setting(config: Dict[str, Any]) -> bool:
+    """The Geocode setting: the flat key whenever it's there, False included, else
+    Configure's nested setting. "or" read a saved False as missing and fell back to the
+    shipped default, on, so Apply could never turn geocoding off (4.9.2 testing). A plain
+    function: --showgui's autostart reads it with no dialog open."""
+    if 'geocode_enabled' in config:
+        return bool(config['geocode_enabled'])
+    return bool(config.get('metadata', {}).get('geocoding', {}).get('enabled', False))
+
+
 class ProcessingOptionsDialog(wx.Dialog):
     """Dialog for configuring processing options"""
     
@@ -857,16 +867,6 @@ class ProcessingOptionsDialog(wx.Dialog):
         page.SetScrollRate(0, 20)
         return page
 
-    @staticmethod
-    def geocode_setting(config: Dict[str, Any]) -> bool:
-        """The Geocode setting: the flat key whenever it's there, False included, else
-        Configure's nested setting. "or" read a saved False as missing and fell back to
-        the shipped default, on, so Apply could never turn geocoding off (4.9.2 testing).
-        """
-        if 'geocode_enabled' in config:
-            return bool(config['geocode_enabled'])
-        return bool(config.get('metadata', {}).get('geocoding', {}).get('enabled', False))
-
     def _tab_for_key(self, key_code: int) -> int:
         """The page whose label's "&" letter is ``key_code``, or -1."""
         letter = chr(key_code).lower() if 0 < key_code < 0x110000 else ""
@@ -891,18 +891,22 @@ class ProcessingOptionsDialog(wx.Dialog):
         event.Skip()
 
     @staticmethod
+    def _first_control(window):
+        """The first control in ``window``, in creation order, that takes focus, or None.
+        Labels and static boxes don't, so it's the first thing Tab would reach."""
+        for child in window.GetChildren():
+            if child.IsShown() and child.IsEnabled() and child.AcceptsFocus():
+                return child
+            found = ProcessingOptionsDialog._first_control(child)
+            if found is not None:
+                return found
+        return None
+
+    @staticmethod
     def _focus_first_control(panel) -> None:
         """Focus on the first control on ``panel`` that takes it."""
-        def first(window):
-            for child in window.GetChildren():
-                if child.IsShown() and child.IsEnabled() and child.AcceptsFocus():
-                    return child
-                found = first(child)
-                if found is not None:
-                    return found
-            return None
         try:
-            target = first(panel)
+            target = ProcessingOptionsDialog._first_control(panel)
             (target or panel).SetFocus()
         except RuntimeError:                    # closed meanwhile
             pass
@@ -1017,7 +1021,7 @@ class ProcessingOptionsDialog(wx.Dialog):
             label="Ge&ocode GPS coordinates to city/state (requires internet)",
             name="Geocode GPS coordinates to city/state"
         )
-        self.geocode_cb.SetValue(self.geocode_setting(self.config))
+        self.geocode_cb.SetValue(geocode_setting(self.config))
         self.geocode_cb.SetToolTip(
             "When an image has GPS coordinates, look up the city and state via OpenStreetMap "
             "and include them in the AI prompt context. Results are cached locally."

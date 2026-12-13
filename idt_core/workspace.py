@@ -64,12 +64,13 @@ def _atomic_write_text(path: Path, text: str) -> None:
     """Write text to path crash-safely (temp file + rename)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
     try:
+        tmp.write_text(text, encoding="utf-8")
         tmp.replace(path)
     except OSError:
-        # The rename failed (a read-only or locked file): don't leave the temp file
-        # behind in the workspace, as a failed save did (4.9.2 testing).
+        # The write or the rename failed (a full disk, a read-only or locked file):
+        # don't leave a temp file behind in the workspace, as a failed save did (4.9.2
+        # testing).
         try:
             tmp.unlink()
         except OSError:
