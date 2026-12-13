@@ -198,8 +198,9 @@ def _ws_desc_to_gui(w: WorkspaceDescription) -> dict:
 
 class BundleExistsError(FileExistsError):
     """A new workspace was about to be written into a bundle that already exists. Writing it
-    would replace that bundle's descriptions for the same pictures, so it's refused unless
-    the caller passes existing="replace" after the person confirmed."""
+    would replace that bundle's descriptions for the same pictures, so it's refused. Only
+    the open workspace's own bundle is written with existing="replace"; one workspace is
+    never saved into another."""
 
 
 def record_described_with(ws: Workspace, descriptions) -> None:
@@ -235,11 +236,12 @@ def record_described_with(ws: Workspace, descriptions) -> None:
             # style it asked for in prompt_fallback_from: that's the prompt chosen.
             metadata = get("metadata") or {}
             prompt = metadata.get("prompt_fallback_from") or get("prompt_style") or ""
-            newest = (when, provider, get("model") or "", prompt, get("custom_prompt") or "")
+            newest = (when, provider, get("model") or "", prompt, get("custom_prompt") or "",
+                      metadata.get("geocode"))       # None for descriptions before 4.9.2
     if newest:
-        _, provider, model, prompt_name, prompt_text = newest
+        _, provider, model, prompt_name, prompt_text, geocode = newest
         ws.record_prompt(provider, prompt_name, prompt_text)
-        ws.record_described_with(provider, model)
+        ws.record_described_with(provider, model, geocode=geocode)
 
 
 def _newest_with_text(descriptions: list) -> Optional[dict]:
@@ -285,17 +287,19 @@ def gui_workspace_to_bundle(workspace_dict: dict, dest: Path,
             each item is written.  Lets the GUI drive a progress dialog through
             what is otherwise a long silent loop.  Never called with total == 0.
         existing: What to do if a bundle is already at ``dest``. Every caller must say:
-            "refuse" raises BundleExistsError (a new workspace never lands in another
-            one), and "replace" writes into it (only after the person confirmed, or when
-            it's the open workspace's own bundle). This is the one guard against a save
-            silently erasing another workspace's descriptions (4.9.2 acceptance testing):
-            it sits here so every save path has it, including ones added later.
+            "refuse" raises BundleExistsError, and "replace" writes into it, which only
+            the open workspace's own bundle may do. One workspace is never saved into
+            another: every way of doing that erased the other's descriptions somewhere
+            (copy-mode workspaces, video frames; 4.9.2 acceptance testing and review), so
+            ImageDescriber asks for a different name instead. This is the one guard, here
+            so every save path has it, including ones added later.
     """
     if existing not in ("refuse", "replace"):
         raise ValueError(f'existing must be "refuse" or "replace", not {existing!r}')
     target = Workspace.bundle_path(dest)
     if existing == "refuse" and target.exists():
         raise BundleExistsError(f"A workspace already exists at {target}")
+    items = workspace_dict.get("items") or {}
     ws = Workspace.open(dest)
 
     # Record this bundle's copy character so it round-trips and matches the CLI.
@@ -310,7 +314,6 @@ def gui_workspace_to_bundle(workspace_dict: dict, dest: Path,
     ]
     ws.batch_state = workspace_dict.get("batch_state")
     ws.cached_ollama_models = workspace_dict.get("cached_ollama_models")
-    items = workspace_dict.get("items") or {}
     record_described_with(ws, _image_descriptions(items))
     ws.save_manifest()
 

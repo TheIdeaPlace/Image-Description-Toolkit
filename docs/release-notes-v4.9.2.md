@@ -84,13 +84,14 @@ sending them, in ImageDescriber and on the command line.
   bundle would be created next to your images. It's saved in the folder you choose next,
   which starts in your workspace folder (the idt folder in Documents, unless you've changed
   it), and the message now names that folder.
-- **Saving never writes into another workspace without asking.** If you saved a new
-  workspace under the name of one that already existed, for example by pressing Enter at
-  each prompt on a folder you'd described before, its descriptions for the same pictures
-  were replaced without a word. Now ImageDescriber asks "Save into it?", with No as the
-  default. If you say No, it offers a free name such as "Trip photos (2)". Cancel or Escape
-  saves nothing. The automatic save after a batch never replaces an existing workspace; it
-  uses the next free name. Loading a folder over an open workspace starts a new, unsaved
+- **Saving never writes into another workspace.** If you saved a new workspace under the
+  name of one that already existed, for example by pressing Enter at each prompt on a
+  folder you'd described before, its descriptions for the same pictures were replaced
+  without a word. Now ImageDescriber says the name is taken and asks "Save this one under
+  a different name?". Yes, the default, offers a free name such as "Trip photos (2)";
+  Cancel or Escape saves nothing. To combine pictures into one workspace, open it and use
+  Load Directory with "Add to existing workspace". The automatic save after a batch also
+  takes the next free name. Loading a folder over an open workspace starts a new, unsaved
   one, so its pictures are never saved into the workspace you had open.
 - **`idt describe --showgui` picks up where it left off.** Run it again on a folder it has
   described before, and ImageDescriber opens that folder's workspace and continues it, as
@@ -108,10 +109,26 @@ sending them, in ImageDescriber and on the command line.
   MLX runs only in ImageDescriber, so `idt describe` carries on with the last provider in
   the workspace it can run. If there's none, because everything was described with MLX or
   typed by hand, it uses your configured default.
+- **Geocoding is carried on too.** If a workspace was described with place names, `idt
+  describe` and `idt describe --showgui` add them for new pictures as well. Give
+  `--geocode` or the new `--no-geocode` to choose for one run. Without either, `--showgui`
+  uses ImageDescriber's own Geocode setting on a new folder, and on a workspace saved by an
+  earlier version, which didn't record it. It no longer turns that setting off.
+- **No stray space before descriptions.** Some models, moondream among them, start their
+  answer with a space, which was kept and read before every description without a place
+  name.
 - **Cancelling or failing to save no longer closes ImageDescriber.** If you chose Yes at
   "Save before closing?" and then cancelled the save window, or the save failed,
   ImageDescriber closed anyway and the unsaved work was lost. Now it stays open. The same
   goes for opening a workspace, starting a new one, or starting a chat with unsaved changes.
+- **A failed save says why in plain words, and focus comes back.** For example: "Couldn't
+  save Trip.idtw. Windows denied access to the workspace folder; check it isn't
+  read-only." It used to show Python's error text. After you close the message, focus
+  returns where it was. Before, it was left on the window frame, where Tab did nothing
+  until you switched away and back.
+- **Processing Options: the AI Model tab is Alt+I.** It was Alt+A, which Apply also uses,
+  so the key pressed Apply. Apply no longer shows an "Applied" message, as Windows' own
+  Apply buttons don't.
 - **Process Current Image names the real workspace folder** in its message before the save
   window, as the other processing commands already did. It used to say the workspace goes
   in `~/Documents/idt` even if you'd chosen another folder. That message now has a Cancel

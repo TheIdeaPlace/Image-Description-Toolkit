@@ -474,6 +474,9 @@ class ProcessingWorker(threading.Thread):
             # Calculate processing duration
             processing_duration = time.time() - start_time
             metadata['processing_time_seconds'] = round(processing_duration, 2)
+            # Whether this run geocoded, so a later `idt describe` or --showgui carries
+            # the setting on with the model (4.9.2 testing: its photos lost the place name).
+            metadata['geocode'] = bool(self.geocode)
             if exif_context_str:
                 metadata['prompt_context'] = exif_context_str
             

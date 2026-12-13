@@ -322,6 +322,16 @@ Two shapes defeat a naive check, and both had shipped:
   on that very page, the checkbox `&Geocode…` — the `&` goes straight to the
   native tab control, so both answered Alt+G. The checkbox is `Ge&ocode` now.
   Its two pages draw from one namespace even though only one is visible.
+- **A stock button.** The same dialog's tab was `&AI Model`, and its Apply button
+  comes from `CreateButtonSizer(wx.APPLY)` as Windows' own "&Apply", with no label
+  in the source. Both answered Alt+A, and pressing it pressed Apply. The tab is
+  `A&I Model` (Alt+I) now, and the test counts stock Apply and Help buttons.
+
+Processing Options' keys: `Alt+G` General, `Alt+I` AI Model, `Alt+A` Apply. On
+General: `Alt+S` Skip images that already have descriptions, `Alt+O` Geocode,
+`Alt+E` Embed, `Alt+C` Copy original images. On AI Model: `Alt+P` Provider,
+`Alt+M` Model name, `Alt+R` Prompt style, `Alt+U` custom prompt. Apply shows no
+confirmation, as Windows' own Apply buttons don't; a failure still says so.
 
 `VideoExtractionDialog`, `RescanFolderDialog` and `ApiKeyDialog` carry no
 mnemonics at all, so they are Tab-only where their siblings offer Alt jumps.

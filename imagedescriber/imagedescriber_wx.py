@@ -836,6 +836,7 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         # True while _save_bundle_with_progress pumps events, and the batch
         # completions that arrived meanwhile (see on_workflow_complete).
         self._progress_pump_depth = 0
+        self._focus_before_progress = None     # see _report_save_error
         self._deferred_completions = []
         # Failed images and videos in the current batch (see on_worker_failed
         # and _extract_then_launch); reset by _reset_batch_failures.
@@ -4075,7 +4076,7 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         self.SetStatusText(f"Processing: {Path(image_item.file_path).name}...", 0)
 
     def autostart_batch(self, provider=None, model=None, prompt=None,
-                        geocode=False, copy_originals=None):
+                        geocode=None, copy_originals=None):
         """Kick off a batch with preset options (no dialogs) — the CLI --showgui hand-off.
 
         Builds an options dict equivalent to what ProcessingOptionsDialog returns,
@@ -4084,7 +4085,15 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         """
         if copy_originals is not None:
             self.config['copy_originals'] = bool(copy_originals)
-        self.config['geocode_enabled'] = bool(geocode)
+        # None (neither --geocode nor --no-geocode reached here): ImageDescriber's own
+        # setting. It used to be False, so a --showgui run left out the place names
+        # ImageDescriber gives (4.9.2 testing), and turned the setting off as well.
+        if geocode is None:
+            # The same reading as Processing Options' Geocode box.
+            geocode = self.config.get('geocode_enabled') or \
+                self.config.get('metadata', {}).get('geocoding', {}).get('enabled', False)
+        else:
+            self.config['geocode_enabled'] = bool(geocode)
         options = {
             'skip_existing': True,
             'geocode_enabled': bool(geocode),
@@ -5110,6 +5119,9 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         # events here; a batch completion arriving meanwhile is queued and
         # delivered once the outermost pump ends (see on_workflow_complete).
         # A depth, not a flag: an inner pump must not end the guard early.
+        if self._progress_pump_depth == 0:
+            # Where focus was, for an error reported once the progress window is gone.
+            self._focus_before_progress = wx.Window.FindFocus()
         self._progress_pump_depth += 1
         try:
             threading.Thread(target=runner, daemon=True).start()
@@ -5170,6 +5182,8 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
             # completion forever.
             self._progress_pump_depth -= 1
             if self._progress_pump_depth == 0:
+                # A deferred error report carries its own copy; none outlives this window.
+                self._focus_before_progress = None
                 pending, self._deferred_completions = self._deferred_completions, []
                 for snapshot in pending:
                     wx.CallAfter(self._deliver_completion, snapshot)
@@ -5704,7 +5718,7 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
             except Exception as exc:                                # noqa: BLE001
                 # _save_bundle reports its own failures; this is the progress window's.
                 logger.error(f"Save failed: {exc}", exc_info=True)
-                show_error(self, f"Error saving workspace bundle:\n{exc}")
+                self._report_save_error(Path(self.workspace_file).name, exc)
                 return False
         return bool(self._prompt_and_create_bundle("Save Workspace"))
 
@@ -5873,7 +5887,7 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
             return True
         except Exception as exc:
             logger.error(f"Bundle save failed: {exc}", exc_info=True)
-            _ui(show_error, self, f"Error saving workspace bundle:\n{exc}")
+            _ui(self._report_save_error, bundle_path.name, exc)
             return False
 
     def _workspace_logs_dir(self):
@@ -6026,6 +6040,78 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         except Exception as exc:
             logger.error(f"Auto-bundle save failed: {exc}", exc_info=True)
 
+    @staticmethod
+    def _save_error_text(bundle_name: str, exc: BaseException) -> str:
+        """A failed save in plain words. It used to show Python's exception, with every
+        backslash doubled and the name of a .tmp file: "[WinError 5] Access is denied:
+        'C:\\\\Users\\\\...manifest.json.tmp' -> '...manifest.json'" (4.9.2 testing)."""
+        import errno
+        if getattr(exc, "winerror", None) in (32, 33):
+            # A sharing violation is a PermissionError too, but read-only isn't the cause:
+            # another program (OneDrive, antivirus) has the file open.
+            return (f"Couldn't save {bundle_name}. A file in the workspace is in use by "
+                    "another program, such as OneDrive; try again in a moment.")
+        denied = (isinstance(exc, PermissionError)
+                  or getattr(exc, "winerror", None) == 5
+                  or getattr(exc, "errno", None) in (errno.EACCES, errno.EPERM))
+        if denied:
+            system = "Windows" if sys.platform == "win32" else (
+                "macOS" if sys.platform == "darwin" else "The system")
+            return (f"Couldn't save {bundle_name}. {system} denied access to the workspace "
+                    "folder; check it isn't read-only.")
+        reason = getattr(exc, "strerror", None) or (str(exc).splitlines() or [""])[0]
+        reason = reason.strip().rstrip(".") or type(exc).__name__
+        return f"Couldn't save {bundle_name}: {reason}."
+
+    _NO_FOCUS = object()
+
+    def _report_save_error(self, bundle_name: str, exc: BaseException,
+                           focus=_NO_FOCUS) -> None:
+        """Say a save failed, once a "Saving workspace" progress window has closed, then
+        put focus back where it was. Shown from the save thread while that window was up,
+        its box left focus on the bare frame afterwards: JAWS and NVDA said only the
+        title, and Tab did nothing (4.9.2 testing, 9 of 9).
+
+        While a batch's own window is open (its save stage), the message is shown over
+        that window and focus goes back to it, rather than to the main window behind it.
+        """
+        if focus is self._NO_FOCUS:
+            # Where focus was when this progress window opened; nothing from an older one.
+            focus = (getattr(self, "_focus_before_progress", None)
+                     if self._progress_pump_depth > 0 else None)
+        if self._progress_pump_depth > 0:
+            wx.CallLater(100, self._report_save_error, bundle_name, exc, focus)
+            return
+        if not self or self.IsBeingDeleted():
+            return
+        batch = getattr(self, "batch_progress_dialog", None)
+        try:
+            batch = batch if batch and batch.IsShown() else None
+        except RuntimeError:
+            batch = None
+        show_error(batch or self, self._save_error_text(bundle_name, exc),
+                   "Couldn't Save Workspace")
+        # After the box has gone and Windows has given the frame back its activation,
+        # as #493 found: set at once, focus was taken back by the closing box.
+        wx.CallAfter(self._focus_after_save_error, batch or focus)
+
+    def _focus_after_save_error(self, target) -> None:
+        """Focus on ``target`` if it can take it, else the current mode's main list. Never
+        the bare frame: that's the state a screen reader couldn't get out of."""
+        try:
+            if target is not None and target.IsTopLevel():
+                if target is not self and target.IsShown():
+                    target.Raise()
+                    target.SetFocus()          # a dialog passes focus to its first control
+                    return
+            elif (target is not None and target.IsShownOnScreen() and target.IsEnabled()
+                    and target.AcceptsFocus()):
+                target.SetFocus()
+                return
+        except RuntimeError:                   # destroyed meanwhile
+            pass
+        self._focus_current_mode()
+
     def _ask_before_choosing_bundle(self) -> bool:
         """The message before the save window when processing an unsaved workspace: True
         for Yes. One copy for every processing command. Process Current Image kept an
@@ -6046,13 +6132,15 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         return result == wx.YES
 
     def _confirm_replace_bundle(self, name: str, parent_dir) -> str:
-        """Ask before saving into a bundle that already exists, with No as the default.
+        """When the name is taken, ask to save under a different one.
 
-        Returns "replace" (Yes), "rename" (No: offer a free name instead) or "cancel"
-        (Cancel or Escape: don't save). Saving there replaces the descriptions it holds for
-        the same pictures; without this, Enter at each prompt on the same folder silently
-        erased an earlier workspace's descriptions (4.9.2 acceptance testing). Saving the
-        open workspace onto itself isn't a replacement, so it isn't asked."""
+        Returns "rename" (Yes, the default: offer a free name) or "cancel" (Cancel or
+        Escape: don't save). One workspace is never saved into another: Enter at each
+        prompt silently erased an earlier workspace's descriptions, and every way of
+        saving into it erased them somewhere (copy-mode workspaces, video frames; 4.9.2
+        acceptance testing and review). To combine pictures, open that workspace and use
+        Load Directory with "Add to existing workspace". Saving the open workspace onto its
+        own bundle isn't asked, and returns "replace"."""
         target = bundle_path_for(Path(parent_dir), name)
         current = getattr(self, "workspace_file", None)
         try:
@@ -6061,22 +6149,22 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         except OSError:
             # A path that can't be resolved isn't provably the open workspace: ask.
             current = None
-        # Cancel as well as Yes and No: on Windows a Yes/No box has no close button and
-        # ignores Escape, so without it Escape here did nothing.
+        # OK and Cancel, with OK labelled Yes: Escape picks Cancel, as a Yes/No box on
+        # Windows wouldn't let it, and Enter picks Yes.
         dlg = wx.MessageDialog(
             self,
             f"A workspace named {target.name} already exists in {parent_dir}.\n\n"
-            "Save into it? Its descriptions of the same pictures will be replaced with "
-            "this workspace's.\n\n"
-            "Choose No to save under a different name, or Cancel to not save.",
-            "Save Into Existing Workspace",
-            wx.YES_NO | wx.CANCEL | wx.NO_DEFAULT | wx.ICON_WARNING,
+            "Save this one under a different name?",
+            "Workspace Name Taken",
+            wx.OK | wx.CANCEL | wx.ICON_WARNING,
         )
+        # The "&" is a Windows mnemonic; a Mac button has none, and might show it.
+        dlg.SetOKCancelLabels("Yes" if sys.platform == "darwin" else "&Yes", "Cancel")
         try:
             answer = dlg.ShowModal()
         finally:
             dlg.Destroy()
-        return {wx.ID_YES: "replace", wx.ID_NO: "rename"}.get(answer, "cancel")
+        return "rename" if answer == wx.ID_OK else "cancel"
 
     def _prompt_and_create_bundle(self, title: str = "Save Workspace Bundle",
                                   proposed_name: str = None) -> bool:
@@ -6143,12 +6231,12 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
                 existing = "refuse"
                 break
             answer = self._confirm_replace_bundle(name, parent_dir)
-            if answer == "replace":
+            if answer == "replace":            # the open workspace's own bundle
                 existing = "replace"
                 break
             if answer == "cancel":
                 return False
-            # Not replacing: offer the first free name instead, and ask again.
+            # The name is taken: offer the first free one, and ask again.
             proposed_name = unused_bundle_name(Path(parent_dir), name)
 
         bundle_path = Path(parent_dir) / name
@@ -6175,7 +6263,7 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
             return True
         except Exception as exc:
             logger.error(f"Error creating bundle: {exc}", exc_info=True)
-            show_error(self, f"Error creating workspace bundle:\n{exc}")
+            self._report_save_error(bundle_path_for(Path(parent_dir), name).name, exc)
             return False
 
 
@@ -11050,7 +11138,11 @@ def main():
     parser.add_argument('--provider', help="AI provider for --autostart")
     parser.add_argument('--model', help="Model name for --autostart")
     parser.add_argument('--prompt', help="Prompt name for --autostart")
-    parser.add_argument('--geocode', action='store_true', help="Enable GPS geocoding for --autostart")
+    parser.add_argument('--geocode', action='store_true', default=None,
+                        help="Enable GPS geocoding for --autostart")
+    parser.add_argument('--no-geocode', dest='geocode', action='store_false',
+                        help="Turn GPS geocoding off for --autostart (neither: the "
+                             "Processing Options setting)")
     parser.add_argument('--copy-originals', dest='copy_originals', action='store_true', default=None,
                         help="Copy originals into the workspace for --autostart")
     parser.add_argument('--no-copy-originals', dest='copy_originals', action='store_false',

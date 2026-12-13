@@ -899,7 +899,9 @@ class ProcessingOptionsDialog(wx.Dialog):
         
         # AI Model tab
         ai_panel = self.create_ai_panel(self.notebook)
-        self.notebook.AddPage(ai_panel, "&AI Model")
+        # Alt+I: Alt+A is the stock Apply button's, and pressing it pressed Apply, so this
+        # tab had no key that reached it (4.9.2 acceptance testing).
+        self.notebook.AddPage(ai_panel, "A&I Model")
         
         main_sizer.Add(self.notebook, 1, wx.ALL | wx.EXPAND, 10)
 
@@ -1435,9 +1437,8 @@ class ProcessingOptionsDialog(wx.Dialog):
                 f"Could not apply the processing options:\n{e}",
                 "Apply Failed", wx.OK | wx.ICON_ERROR, self)
             return
-        # Confirm the action so screen-reader users know Apply did something.
-        wx.MessageBox("Processing options applied.", "Applied",
-                      wx.OK | wx.ICON_INFORMATION, self)
+        # No confirmation box: Windows' own Apply buttons show none, and focus stays on
+        # Apply. A failure still says so, above.
 
 
 class ImageDetailDialog(wx.Dialog):

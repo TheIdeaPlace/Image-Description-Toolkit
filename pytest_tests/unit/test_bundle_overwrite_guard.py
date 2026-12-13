@@ -27,13 +27,34 @@ from imagedescriber.workspace_manager import (  # noqa: E402
 pytestmark = pytest.mark.unit
 
 
-def _gui_dict(photo: Path, description: str = "") -> dict:
+def _gui_dict(photo: Path, description: str = "", desc_id: str = "") -> dict:
     descriptions = []
     if description:
-        descriptions = [{"id": "1", "text": description, "model": "m", "prompt_style": "narrative",
+        # Each description its own id unless the test says otherwise (an edit keeps its id).
+        descriptions = [{"id": desc_id or description, "text": description, "model": "m",
+                         "prompt_style": "narrative",
                          "created": "2026-12-11T10:00:00", "provider": "ollama"}]
     return {"directory_paths": [str(photo.parent)], "items": {str(photo): {
         "file_path": str(photo), "item_type": "image", "descriptions": descriptions}}}
+
+
+# ----- one workspace is never saved into another ----- #
+
+def test_there_is_no_merge(tmp_path, photo):
+    """Saving into another workspace erased its descriptions in copy-mode workspaces and
+    video frames (4.9.2 review); the bridge offers no way to do it."""
+    with pytest.raises(ValueError):
+        gui_workspace_to_bundle(_gui_dict(photo), tmp_path / "X", existing="merge")
+
+
+def test_replace_still_writes_this_workspaces_descriptions(tmp_path, photo):
+    """The open workspace saved onto its own bundle: a deleted description stays deleted."""
+    root = tmp_path / "idt"
+    gui_workspace_to_bundle(_gui_dict(photo, "A red door."), root / "Pics", copy_images=False,
+                            existing="refuse")
+    gui_workspace_to_bundle(_gui_dict(photo), root / "Pics", copy_images=False,
+                            existing="replace")
+    assert "A red door." not in _description_in(root / "Pics.idtw")
 
 
 @pytest.fixture

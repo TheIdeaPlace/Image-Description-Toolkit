@@ -151,6 +151,18 @@ def _control_labels(scope):
             for arg in node.args:
                 if "&" in (_text(arg) or ""):
                     add(_text(arg), node)
+    # Stock buttons bring their own letter, with no label in the source: CreateButtonSizer
+    # with wx.APPLY makes "&Apply". ProcessingOptionsDialog's "&AI Model" tab shared Alt+A
+    # with it, and Alt+A pressed Apply (4.9.2 acceptance testing). Once per dialog: the
+    # same id is also named to find the button.
+    stock = {"APPLY": "&Apply", "ID_APPLY": "&Apply", "HELP": "&Help", "ID_HELP": "&Help"}
+    seen = set()
+    for node in ast.walk(scope):
+        if (isinstance(node, ast.Attribute) and node.attr in stock
+                and isinstance(node.value, ast.Name) and node.value.id == "wx"
+                and stock[node.attr] not in seen):
+            seen.add(stock[node.attr])
+            add(stock[node.attr], node)
     return [entry for entry in found if _mnemonic(entry[0])]
 
 

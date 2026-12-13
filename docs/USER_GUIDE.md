@@ -350,7 +350,8 @@ Leave these out and IDT uses sensible defaults for the provider and model you pi
 | Option | Default | Description |
 |---|---|---|
 | `--no-metadata` | Off | Don't read EXIF data (date, camera, GPS) from the images. `--geocode` then has nothing to work with |
-| `--geocode` | Off | Turn GPS coordinates into a place name and add it to the prompt (requires internet; ~1 second per unique location). Without it, nothing from EXIF is added to the prompt |
+| `--geocode` | Off, or the workspace's setting | Turn GPS coordinates into a place name and add it to the prompt (requires internet; ~1 second per unique location). Without it, nothing from EXIF is added to the prompt. A workspace described before carries on with its own setting unless you give `--geocode` or `--no-geocode` |
+| `--no-geocode` | | Don't geocode, even if the workspace was described with geocoding |
 
 **Processing Control**
 
@@ -1193,15 +1194,16 @@ While a batch runs, the window title shows how far it has got, for example `42%,
 
 **Saving under a name that's taken**
 
-If a workspace with that name is already in the folder you chose, ImageDescriber asks "Save into it?" before writing anything:
+ImageDescriber never saves one workspace into another. If a workspace with that name is already in the folder you chose, it shows "Workspace Name Taken" and asks "Save this one under a different name?":
 
-- **No** (the default, so Enter picks it) asks for a name again, offering a free one such as `MyTrip (2)`.
-- **Yes** saves into the existing workspace. Its descriptions of the same pictures are replaced with this workspace's; pictures only it has are kept.
+- **Yes** (the default, so Enter picks it) asks for a name again, offering a free one such as `MyTrip (2)`.
 - **Cancel** or Escape saves nothing.
 
-The automatic save after a batch never saves into an existing workspace; it takes the next free name. Loading a folder without **Add to existing workspace** starts a new, unsaved workspace, so its pictures are never saved into the one you had open.
+To combine pictures into a workspace you already have, open it and use **Load Directory** with **Add to existing workspace** checked.
 
-If you're asked "Save before closing?" and choose Yes, then cancel the save window, ImageDescriber stays open with your work.
+The automatic save after a batch also takes the next free name. Loading a folder without **Add to existing workspace** starts a new, unsaved workspace, so its pictures are never saved into the one you had open.
+
+If you're asked "Save before closing?" and choose Yes, then cancel the save window or the save fails, ImageDescriber stays open with your work. A failed save says why, for example that Windows denied access to the workspace folder or that another program such as OneDrive has a file open, and focus returns where it was when you close the message.
 
 **Opening an existing workspace**
 
@@ -1234,7 +1236,7 @@ If you add new images to the source folder after loading:
 **Starting a batch job**
 
 1. Choose **Process → Process Undescribed Images (Entire Workspace)** (or **Redescribe All Images (Entire Workspace)** to re-process everything).
-2. The **Processing Options** dialog appears. It has two tabs, **General** and **AI Model**, and opens on the AI Model tab with the focus on **Provider**. Use Ctrl+Tab to move between the tabs.
+2. The **Processing Options** dialog appears. It has two tabs, **General** and **AI Model**, and opens on the AI Model tab with the focus on **Provider**. Use Ctrl+Tab to move between the tabs, or Alt+G for General and Alt+I for AI Model. Apply (Alt+A) uses the options without closing the dialog.
 
    **AI Model tab**
    - **Provider** — Ollama, OpenAI and Claude, plus Claude Code, Apple Intelligence, Windows AI and MLX on a computer that can run them. A provider that can't run on this computer isn't listed.
