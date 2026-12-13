@@ -1263,6 +1263,8 @@ To batch only one folder, select the folder in the image list and choose **Proce
 | Stop | Cancel the batch (descriptions generated so far are kept) |
 | Close | Hide the dialog; processing continues in the background. **Process → Show Batch Progress** brings it back |
 
+When the batch finishes, the window's title becomes "Batch Complete" and focus moves to the **✓ Batch Complete!** line in the list, so a screen reader reads it, followed by a summary line. Close is then the default button: press Enter or Escape to close the window, and focus returns to the main window.
+
 **Token use and cost.** Once descriptions start coming back, the list has a **Token Usage** section:
 
 - **Estimated Cost So Far** — what the pictures described so far cost, at the provider's list prices.

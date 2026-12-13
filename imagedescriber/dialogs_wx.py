@@ -857,6 +857,56 @@ class ProcessingOptionsDialog(wx.Dialog):
         page.SetScrollRate(0, 20)
         return page
 
+    @staticmethod
+    def geocode_setting(config: Dict[str, Any]) -> bool:
+        """The Geocode setting: the flat key whenever it's there, False included, else
+        Configure's nested setting. "or" read a saved False as missing and fell back to
+        the shipped default, on, so Apply could never turn geocoding off (4.9.2 testing).
+        """
+        if 'geocode_enabled' in config:
+            return bool(config['geocode_enabled'])
+        return bool(config.get('metadata', {}).get('geocoding', {}).get('enabled', False))
+
+    def _tab_for_key(self, key_code: int) -> int:
+        """The page whose label's "&" letter is ``key_code``, or -1."""
+        letter = chr(key_code).lower() if 0 < key_code < 0x110000 else ""
+        for page in range(self.notebook.GetPageCount()):
+            label = self.notebook.GetPageText(page)
+            at = label.find("&")
+            if 0 <= at < len(label) - 1 and label[at + 1].lower() == letter:
+                return page
+        return -1
+
+    def _on_tab_mnemonic(self, event):
+        """Alt+G and Alt+I: open that tab and put focus on its first control, as a
+        dialog's tab mnemonics do in Windows' own property sheets. Windows only: on the
+        Mac, Option+letter types a character."""
+        if (sys.platform != "darwin" and event.AltDown() and not event.ControlDown()
+                and not event.ShiftDown() and not event.MetaDown()):
+            page = self._tab_for_key(event.GetKeyCode())
+            if page >= 0:
+                self.notebook.SetSelection(page)
+                wx.CallAfter(self._focus_first_control, self.notebook.GetPage(page))
+                return
+        event.Skip()
+
+    @staticmethod
+    def _focus_first_control(panel) -> None:
+        """Focus on the first control on ``panel`` that takes it."""
+        def first(window):
+            for child in window.GetChildren():
+                if child.IsShown() and child.IsEnabled() and child.AcceptsFocus():
+                    return child
+                found = first(child)
+                if found is not None:
+                    return found
+            return None
+        try:
+            target = first(panel)
+            (target or panel).SetFocus()
+        except RuntimeError:                    # closed meanwhile
+            pass
+
     def _size_to_content(self):
         """Size the dialog to its tallest tab, at least 600 by 400, and no bigger than the
         screen it opens on; on a screen too short for the content, each tab scrolls.
@@ -902,7 +952,11 @@ class ProcessingOptionsDialog(wx.Dialog):
         # Alt+I: Alt+A is the stock Apply button's, and pressing it pressed Apply, so this
         # tab had no key that reached it (4.9.2 acceptance testing).
         self.notebook.AddPage(ai_panel, "A&I Model")
-        
+        # Nothing on Windows acts on a notebook tab's "&": Alt+G and Alt+I did nothing,
+        # though both screen readers announce them (4.9.2 testing, 7 of 7). The dialog
+        # handles them, from the same letters the labels show.
+        self.Bind(wx.EVT_CHAR_HOOK, self._on_tab_mnemonic)
+
         main_sizer.Add(self.notebook, 1, wx.ALL | wx.EXPAND, 10)
 
         # Dialog buttons. Apply commits the current options without closing
@@ -963,10 +1017,7 @@ class ProcessingOptionsDialog(wx.Dialog):
             label="Ge&ocode GPS coordinates to city/state (requires internet)",
             name="Geocode GPS coordinates to city/state"
         )
-        # Read from flat key first; fall back to the nested Configure Settings path.
-        _geocode_default = self.config.get('geocode_enabled') or \
-            self.config.get('metadata', {}).get('geocoding', {}).get('enabled', False)
-        self.geocode_cb.SetValue(bool(_geocode_default))
+        self.geocode_cb.SetValue(self.geocode_setting(self.config))
         self.geocode_cb.SetToolTip(
             "When an image has GPS coordinates, look up the city and state via OpenStreetMap "
             "and include them in the AI prompt context. Results are cached locally."

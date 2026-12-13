@@ -269,9 +269,18 @@ class BatchProgressDialog(wx.Dialog):
         self.Bind(wx.EVT_CHAR_HOOK, self._on_char_hook)
 
     def _on_char_hook(self, event):
-        if event.GetKeyCode() == wx.WXK_ESCAPE and getattr(self, '_is_complete', False):
-            self.on_stop_clicked(event)
-            return
+        key = event.GetKeyCode()
+        if getattr(self, '_is_complete', False):
+            if key == wx.WXK_ESCAPE:
+                self.on_stop_clicked(event)
+                return
+            # Enter closes a finished window, as its Close button is the default: from
+            # the stats list, Enter did nothing (4.9.2 testing, 4 of 4). A focused
+            # button still gets its own Enter.
+            if (key in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER) and not event.HasAnyModifiers()
+                    and not isinstance(wx.Window.FindFocus(), wx.Button)):
+                self.on_stop_clicked(event)
+                return
         event.Skip()
 
     def _on_close_event(self, event):
@@ -746,6 +755,7 @@ class BatchProgressDialog(wx.Dialog):
         self.pause_button.Enable(False)
         self.stop_button.SetLabel("Close")
         self.stop_button.Enable(True)
+        self.stop_button.SetDefault()          # Enter closes, as in Windows' own dialogs
 
         # Hide the redundant original Close button (Stop is now the only Close)
         self.close_button.Hide()
@@ -773,9 +783,28 @@ class BatchProgressDialog(wx.Dialog):
             # controller client, not shipped yet (#410, #439).
             return
         self.Raise()
-        last = self.stats_list.GetCount() - 1
-        if last >= 0:
-            self.stats_list.SetSelection(last)
+        # A real focus change, so every screen reader speaks the summary. Focus was
+        # usually in the list already, and selecting a row there by code raised
+        # nothing NVDA reads: it said nothing at all when a batch finished (4.9.2
+        # testing, 2 of 2; #409). Through the Close button and back, the list's focus
+        # event reads the "Batch Complete!" line. No screen reader is detected.
+        self.stop_button.SetFocus()
+        wx.CallLater(150, self._focus_completion_line)
+
+    def _completion_line(self) -> int:
+        """The row of the "Batch Complete!" or "Batch stopped" line, or the last row."""
+        for row in range(self.stats_list.GetCount() - 1, -1, -1):
+            text = self.stats_list.GetString(row)
+            if "Batch Complete" in text or text == "Batch stopped":
+                return row
+        return self.stats_list.GetCount() - 1
+
+    def _focus_completion_line(self) -> None:
+        if not self or not self.IsShown():
+            return
+        row = self._completion_line()
+        if row >= 0:
+            self.stats_list.SetSelection(row)
         self.stats_list.SetFocus()
 
     def reset_pause_button(self):

@@ -126,9 +126,16 @@ sending them, in ImageDescriber and on the command line.
   read-only." It used to show Python's error text. After you close the message, focus
   returns where it was. Before, it was left on the window frame, where Tab did nothing
   until you switched away and back.
-- **Processing Options: the AI Model tab is Alt+I.** It was Alt+A, which Apply also uses,
-  so the key pressed Apply. Apply no longer shows an "Applied" message, as Windows' own
-  Apply buttons don't.
+- **Processing Options: Alt+G and Alt+I open its tabs.** Alt+G opens General and Alt+I
+  opens AI Model, with focus on the tab's first control. Screen readers announced tab keys
+  before, but pressing them did nothing, and the AI Model tab's was Alt+A, which Apply also
+  uses. Apply no longer shows an "Applied" message, as Windows' own Apply buttons don't.
+- **Apply can turn geocoding off.** Unchecking Geocode and pressing Apply or OK was
+  forgotten: the box came back checked the next time.
+- **The end of a batch is announced.** When a batch finishes, focus moves to the batch
+  window's "Batch Complete!" line, so JAWS and NVDA both read it. Before, NVDA said
+  nothing. Close is now the default button, so Enter closes the window, as Escape already
+  did.
 - **Process Current Image names the real workspace folder** in its message before the save
   window, as the other processing commands already did. It used to say the workspace goes
   in `~/Documents/idt` even if you'd chosen another folder. That message now has a Cancel

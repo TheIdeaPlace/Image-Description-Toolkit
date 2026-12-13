@@ -40,6 +40,14 @@
 - Geocoding is carried on like the model. ImageDescriber records `geocode` in each description's metadata, the one writer records it as `geocode_enabled`, and `--geocode` is now three-way with a new `--no-geocode` (`_resolve_geocode`) in `idt describe`, `idt watch` and ImageDescriber's `--autostart`. A new manifest field, `geocode_known`, says a run recorded it: workspaces ImageDescriber saved before 4.9.2 say `geocode_enabled: false` either way, so for them the setting is unknown, the CLI treats it as off as before, and `--showgui` passes neither flag. Without either, `autostart_batch` uses Processing Options' setting and no longer writes False into it. The guided setup's printed command includes `--no-geocode` when geocoding was declined.
 - `tidy_description_text` drops a single space before the first word (moondream opens with one); deeper indentation is kept (#424).
 
+**Fixes from the fifth round of 4.9.2 acceptance testing**
+- Processing Options handles Alt+G and Alt+I itself (`_on_tab_mnemonic`, from the letters the tab labels show) and puts focus on the tab's first control. Nothing on Windows acts on a wx.Notebook tab's "&", so both keys did nothing while screen readers announced them.
+- `ProcessingOptionsDialog.geocode_setting` reads the flat `geocode_enabled` whenever it's present, False included. `x or nested` read a saved False as missing and fell back to the shipped default, so Apply couldn't turn geocoding off. `autostart_batch` uses the same reading.
+- A batch's end is a real focus change: `focus_completion` focuses the Close button, then 150 ms later the list on the "Batch Complete!" line, so NVDA, which ignored the selection change in an already-focused list, reads it. No screen reader is detected. Close is the default button when finished, and Enter in the list closes the window.
+- A failed save with no progress window open (an unchanged workspace's quick save) returns focus to where it was when the error was reported, the description editor included, instead of the image tree.
+- `_atomic_write_text` removes its `.tmp` file when the rename fails, so a failed save leaves nothing behind.
+- Not changed, filed: JAWS reads wx's default container names "panel, splitterWindow" (#546); text typed in the editor is lost when another picture is selected (#547); "Save before closing?" wording for Open and New (#548).
+
 **Dependencies (#525):** requirements raised to pillow-heif >= 1.9.0, openai >= 3.60.0, anthropic >= 2.14.0. CI installs the newest versions those allow (build 4 had openai 3.68.0, anthropic 2.20.0 and pillow-heif 1.9.0).
 
 ## [4.9.1] - 2026-11-27

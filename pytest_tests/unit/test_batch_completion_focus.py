@@ -50,18 +50,50 @@ def _finished(owner_frame):
     return dlg
 
 
-def test_focus_goes_to_the_summary(owner, monkeypatch):
+def test_focus_goes_to_the_summary_through_a_real_focus_change(owner, monkeypatch):
+    """Focus was usually in the list already, so selecting a row there raised nothing
+    NVDA reads: it said nothing when a batch finished (4.9.2 testing). Through the Close
+    button and back, the list's focus event reads the "Batch Complete!" line."""
     frame, wx = owner
     dlg = _finished(frame)
     try:
         focused = []
-        monkeypatch.setattr(dlg.stats_list, "SetFocus", lambda: focused.append(True))
+        monkeypatch.setattr(dlg.stop_button, "SetFocus", lambda: focused.append("Close"))
+        monkeypatch.setattr(dlg.stats_list, "SetFocus", lambda: focused.append("list"))
+        monkeypatch.setattr(wx, "CallLater", lambda ms, fn, *a: fn(*a))
         dlg.focus_completion()
-        assert focused, "the completion window must take focus"
-        last = dlg.stats_list.GetCount() - 1
-        assert dlg.stats_list.GetSelection() == last
-        assert "3 images described" in dlg.stats_list.GetString(last)
+        assert focused == ["Close", "list"]
+        row = dlg.stats_list.GetSelection()
+        assert "Batch Complete" in dlg.stats_list.GetString(row)
+        assert "3 images described" in dlg.stats_list.GetString(row + 1)
         assert dlg.GetTitle().startswith("Batch Complete")
+    finally:
+        dlg.Destroy()
+
+
+def test_close_is_the_default_button_when_finished(owner):
+    frame, wx = owner
+    dlg = _finished(frame)
+    try:
+        assert dlg.GetDefaultItem() is dlg.stop_button
+        assert dlg.stop_button.GetLabel() == "Close"
+    finally:
+        dlg.Destroy()
+
+
+@pytest.mark.parametrize("key_name", ["WXK_RETURN", "WXK_NUMPAD_ENTER"])
+def test_enter_closes_a_finished_window_from_the_list(owner, monkeypatch, key_name):
+    """Enter did nothing in the stats list (4.9.2 testing, 4 of 4)."""
+    frame, wx = owner
+    dlg = _finished(frame)
+    closed = []
+    monkeypatch.setattr(dlg, "on_stop_clicked", lambda event: closed.append(True))
+    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: dlg.stats_list))
+    event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+    event.SetKeyCode(getattr(wx, key_name))
+    try:
+        dlg._on_char_hook(event)
+        assert closed == [True]
     finally:
         dlg.Destroy()
 
