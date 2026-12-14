@@ -12,11 +12,13 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from theideaplace_appkit import cli_agents
 
 from idt_core.providers import claude_code
 from idt_core.providers.claude_code import (
     ClaudeCodeError,
     ClaudeCodeProvider,
+    ClaudeCodeSignInError,
     build_command,
     result_error,
     run_claude,
@@ -33,14 +35,166 @@ def _fresh_subscription_cache(monkeypatch):
 # Billing guard
 # ---------------------------------------------------------------------------
 
+#: Each would move billing off the subscription or point the child elsewhere; the
+#: last three are a host Claude Code session's, which can make a child hang.
+_OFF_SUBSCRIPTION = (
+    "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
+    "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+    "ANTHROPIC_FOUNDRY_API_KEY",
+    "CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH",
+)
+
+
 def test_child_environment_cannot_reach_an_api_account(monkeypatch):
-    """Any of these would move billing off the subscription."""
-    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDECODE"):
+    for name in _OFF_SUBSCRIPTION:
         monkeypatch.setenv(name, "set-by-test")
-    env = claude_code._child_env()
-    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDECODE"):
-        assert name not in env
-    assert "PATH" in env or "Path" in env
+    # Windows treats names case-insensitively, so the strip does too.
+    monkeypatch.setenv("anthropic_api_key", "lower-case")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "kept")   # a setting the person chose
+    env = claude_code._child_env({"CLAUDE_CODE_MAX_OUTPUT_TOKENS": "500"})
+    upper = {k.upper() for k in env}
+    for name in _OFF_SUBSCRIPTION:
+        assert name not in upper
+    assert "PATH" in upper
+    assert env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] == "500"
+    assert "CLAUDE_CONFIG_DIR" in upper
+
+
+def test_child_environment_is_app_kits(monkeypatch):
+    seen = []
+    monkeypatch.setattr(cli_agents, "claude_child_environment",
+                        lambda env=None: seen.append(1) or {"PATH": "p"})
+    assert claude_code._child_env({"X": "1"}) == {"PATH": "p", "X": "1"}
+    assert seen == [1]
+
+
+# ---------------------------------------------------------------------------
+# Finding claude, through app-kit's cli_agents
+# ---------------------------------------------------------------------------
+
+def test_find_claude_goes_through_cli_agents(monkeypatch):
+    monkeypatch.setattr(cli_agents, "find_claude",
+                        lambda: cli_agents.ClaudeLookup("/opt/homebrew/bin/claude"))
+    assert claude_code.find_claude() == "/opt/homebrew/bin/claude"
+    assert claude_code.is_available()
+    assert claude_code.require_claude() == "/opt/homebrew/bin/claude"
+    assert claude_code.require_claude("given") == "given"
+
+
+def test_an_npm_shim_is_never_run(tmp_path, monkeypatch):
+    """Only a claude.cmd on PATH, with no native program behind it: refused, and the
+    message names it and the native installer."""
+    shim = tmp_path / "claude.cmd"
+    shim.write_text('@"%~dp0\\node_modules\\@anthropic-ai\\claude-code\\cli.js" %*\n',
+                    encoding="utf-8")
+    monkeypatch.setattr("shutil.which", lambda name, *a, **k: str(shim))
+    monkeypatch.setattr(cli_agents, "claude_native_candidates", lambda: [])
+    assert claude_code.find_claude() is None
+    assert not claude_code.is_available()
+    with pytest.raises(ClaudeCodeError) as err:
+        claude_code.require_claude()
+    message = str(err.value)
+    assert str(shim) in message and "npm" in message
+    assert cli_agents.claude_install_command() in message
+    assert "claude auth login" in message
+
+
+def test_nothing_found_gives_the_install_hint(monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name, *a, **k: None)
+    monkeypatch.setattr(cli_agents, "claude_native_candidates", lambda: [])
+    with pytest.raises(ClaudeCodeError, match="claude.com/claude-code"):
+        claude_code.require_claude()
+
+
+def test_a_native_program_on_path_is_found(tmp_path, monkeypatch):
+    """This system's own Python stands in for claude: a real native program."""
+    import shutil
+
+    name = "claude.exe" if sys.platform == "win32" else "claude"
+    fake = tmp_path / name
+    shutil.copy2(sys.executable, fake)
+    monkeypatch.setattr("shutil.which", lambda n, *a, **k: str(fake))
+    monkeypatch.setattr(cli_agents, "claude_native_candidates", lambda: [])
+    assert claude_code.find_claude() == str(fake)
+
+
+# ---------------------------------------------------------------------------
+# Sign-in, through cli_agents.check_claude_sign_in
+# ---------------------------------------------------------------------------
+
+def _sign_in(monkeypatch, **fields):
+    seen = {}
+
+    def check(executable=None, run=None, timeout=20):
+        seen.update(executable=executable, timeout=timeout)
+        return cli_agents.ClaudeSignIn(**fields)
+
+    monkeypatch.setattr(cli_agents, "check_claude_sign_in", check)
+    return seen
+
+
+def test_auth_status_reads_cli_agents(monkeypatch):
+    seen = _sign_in(monkeypatch, known=True, logged_in=True, auth_method="claude.ai",
+                    subscription_type="max", email="a@example.com")
+    status = claude_code.auth_status("C:/bin/claude.exe")
+    assert status["loggedIn"] is True and status["authMethod"] == "claude.ai"
+    assert status["subscriptionType"] == "max"
+    assert seen == {"executable": "C:/bin/claude.exe",
+                    "timeout": claude_code.AUTH_STATUS_TIMEOUT_SECONDS}
+    claude_code.check_subscription("C:/bin/claude.exe")
+
+
+@pytest.mark.parametrize("method", ["oauth_token", "api_key", "third_party", ""])
+def test_only_a_claude_ai_sign_in_is_accepted(monkeypatch, method):
+    """Stricter than ClaudeSignIn.subscription, which also takes "oauth_token"."""
+    _sign_in(monkeypatch, known=True, logged_in=True, auth_method=method)
+    with pytest.raises(ClaudeCodeSignInError, match="would bill an API account"):
+        claude_code.check_subscription("claude")
+
+
+def test_signed_out_is_a_sign_in_error(monkeypatch):
+    _sign_in(monkeypatch, known=True, logged_in=False, auth_method="claude.ai")
+    with pytest.raises(ClaudeCodeSignInError, match="not signed in"):
+        claude_code.check_subscription("claude")
+
+
+@pytest.mark.parametrize("problem, detail, expected", [
+    (cli_agents.TIMED_OUT, "60 seconds", "no answer within 60 seconds"),
+    (cli_agents.NOT_STARTED, "Access is denied", "Could not run 'claude auth status': Access"),
+    (cli_agents.TOO_OLD, "unknown command 'auth'", "claude update"),
+    (cli_agents.UNREADABLE, "exit code 1", "Could not read 'claude auth status'"),
+    (cli_agents.NO_ANSWER, "exit code 2", "Could not read 'claude auth status'"),
+])
+def test_status_that_cannot_be_read_is_not_a_sign_in_error(monkeypatch, problem, detail,
+                                                           expected):
+    """Unknown isn't signed out: a batch keeps going, reporting the original failure."""
+    _sign_in(monkeypatch, known=False, problem=problem, detail=detail)
+    with pytest.raises(ClaudeCodeError, match=expected) as err:
+        claude_code.check_subscription("claude")
+    assert not isinstance(err.value, ClaudeCodeSignInError)
+
+
+@pytest.mark.parametrize("event, problem", [
+    ({"type": "system", "subtype": "init", "apiKeySource": "none"}, False),
+    ({"type": "system", "subtype": "init"}, False),
+    ({"type": "system", "subtype": "init", "apiKeySource": "none",
+      "tokenSource": "claude.ai"}, False),
+    ({"type": "system", "subtype": "init", "apiKeySource": "ANTHROPIC_API_KEY"}, True),
+    ({"type": "system", "subtype": "init", "apiKeySource": "none",
+      "tokenSource": "ANTHROPIC_AUTH_TOKEN"}, True),
+])
+def test_init_event_problem(event, problem):
+    message = claude_code.init_event_problem(event)
+    assert bool(message) is problem
+    if problem:
+        assert "would bill an API account" in message
+        assert (event.get("tokenSource") or event["apiKeySource"]) in message
+
+
+def test_init_event_problem_refuses_other_events():
+    """cli_agents raises for anything but an init event, so it can't read as go-ahead."""
+    with pytest.raises(ValueError):
+        claude_code.init_event_problem({"type": "result"})
 
 
 def test_command_never_uses_bare_mode():
@@ -87,7 +241,8 @@ def test_subscription_check_runs_once_per_process(monkeypatch):
 
 
 def test_missing_cli_names_the_fix(monkeypatch):
-    monkeypatch.setattr(claude_code, "find_claude", lambda: None)
+    monkeypatch.setattr(cli_agents, "find_claude",
+                        lambda: cli_agents.ClaudeLookup(None, cli_agents.CLAUDE_NOT_FOUND))
     with pytest.raises(ClaudeCodeError, match="claude.com/claude-code"):
         ClaudeCodeProvider()
 
@@ -126,7 +281,15 @@ FAKE_CLI = textwrap.dedent('''
         sys.exit(3)
     def out(obj):
         sys.stdout.write(json.dumps(obj) + "\\n"); sys.stdout.flush()
-    out({"type": "system", "subtype": "init"})
+    init = {"type": "system", "subtype": "init", "apiKeySource": "none",
+            "tokenSource": "claude.ai"}
+    if mode == "apikey":
+        init["apiKeySource"] = "ANTHROPIC_API_KEY"
+    if mode == "token":
+        init["tokenSource"] = "ANTHROPIC_AUTH_TOKEN"
+    out(init)
+    # Another system event: must not be taken for the init event.
+    out({"type": "system", "subtype": "status", "apiKeySource": "ANTHROPIC_API_KEY"})
     for piece in ["Hello", " there"]:
         out({"type": "stream_event", "event": {"type": "content_block_delta",
              "delta": {"type": "text_delta", "text": piece}}})
@@ -226,6 +389,126 @@ def test_closing_the_generator_stops_the_process(fake_cli):
     assert time.monotonic() - start < 20
 
 
+@pytest.mark.parametrize("mode, source", [("apikey", "ANTHROPIC_API_KEY"),
+                                          ("token", "ANTHROPIC_AUTH_TOKEN")])
+def test_an_init_event_off_the_subscription_stops_the_run(fake_cli, monkeypatch, mode, source):
+    """auth status said claude.ai, but the run itself is about to use a key: stopped
+    before any answer, as a sign-in error a batch halts on."""
+    monkeypatch.setattr(claude_code, "_subscription_confirmed", True)
+    events = []
+    with pytest.raises(ClaudeCodeSignInError, match=source):
+        for item in run_claude(_text(mode), "haiku", "sys", partial=True, claude="x"):
+            events.append(item)
+    assert events == []
+    assert claude_code._subscription_confirmed is False
+
+
+class _RecordingTree(cli_agents.ProcessTree):
+    calls = []
+
+    def popen_kwargs(self):
+        _RecordingTree.calls.append("popen_kwargs")
+        return super().popen_kwargs()
+
+    def attach(self, process):
+        _RecordingTree.calls.append("attach")
+        super().attach(process)
+
+    def kill(self):
+        _RecordingTree.calls.append("kill")
+        super().kill()
+
+    def close(self):
+        _RecordingTree.calls.append("close")
+        super().close()
+
+
+@pytest.fixture
+def recording_tree(monkeypatch):
+    _RecordingTree.calls = []
+    monkeypatch.setattr(cli_agents, "ProcessTree", _RecordingTree)
+    return _RecordingTree.calls
+
+
+def test_the_run_is_a_process_tree_closed_when_done(fake_cli, recording_tree):
+    list(run_claude(_text("ok"), "haiku", "sys", claude="x"))
+    assert recording_tree[:2] == ["popen_kwargs", "attach"]
+    assert recording_tree[-1] == "close" and "kill" not in recording_tree
+
+
+def test_a_cancel_kills_the_tree(fake_cli, recording_tree):
+    gen = run_claude(_text("slow"), "haiku", "sys", partial=True, claude="x")
+    next(gen)
+    gen.close()
+    assert recording_tree[-2:] == ["kill", "close"]
+
+
+def test_a_timeout_kills_the_tree(fake_cli, recording_tree):
+    with pytest.raises(ClaudeCodeError, match="did not finish within"):
+        list(run_claude(_text("hang"), "haiku", "sys", timeout=2, claude="x"))
+    assert "kill" in recording_tree and recording_tree[-1] == "close"
+
+
+def test_a_grandchild_ends_with_a_cancelled_run(tmp_path, monkeypatch):
+    """What claude starts ends with it: a Job Object on Windows, a process group elsewhere."""
+    pid_file = tmp_path / "grandchild.pid"
+    script = tmp_path / "parent_cli.py"
+    script.write_text(textwrap.dedent(f'''
+        import json, subprocess, sys, time
+        sys.stdin.readline()
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+        open({str(pid_file)!r}, "w", encoding="utf-8").write(str(child.pid))
+        print(json.dumps({{"type": "stream_event", "event": {{"type": "content_block_delta",
+              "delta": {{"type": "text_delta", "text": "started"}}}}}}), flush=True)
+        time.sleep(120)
+    '''), encoding="utf-8")
+    monkeypatch.setattr(
+        claude_code, "build_command",
+        lambda claude, model, prompt_file, partial=False, effort=None:
+            [sys.executable, str(script)],
+    )
+    gen = run_claude(_text("ok"), "haiku", "sys", partial=True, claude="x")
+    assert next(gen) == ("delta", "started")
+    pid = int(pid_file.read_text(encoding="utf-8"))
+    gen.close()
+    deadline = time.monotonic() + 15
+    while _alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.2)
+    assert not _alive(pid)
+
+
+def _alive(pid: int) -> bool:
+    if sys.platform == "win32":
+        import ctypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        handle = kernel32.OpenProcess(0x1000 | 0x00100000, False, pid)  # QUERY_LIMITED | SYNCHRONIZE
+        if not handle:
+            return False
+        try:
+            return kernel32.WaitForSingleObject(handle, 0) == 0x102   # WAIT_TIMEOUT
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    # A zombie still answers kill(pid, 0); it is ended, just not reaped by its parent
+    # (which was killed too, leaving it to init).
+    try:
+        with open(f"/proc/{pid}/stat", encoding="ascii") as fh:
+            return fh.read().split()[2] != "Z"
+    except OSError:
+        pass
+    import subprocess
+
+    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)],
+                           capture_output=True, text=True).stdout.strip()
+    return bool(state) and not state.startswith("Z")
+
+
 # ---------------------------------------------------------------------------
 # describe()
 # ---------------------------------------------------------------------------
@@ -305,7 +588,7 @@ def test_chat_yields_deltas_then_usage(monkeypatch):
         yield ("result", {"result": "Teal.", "is_error": False, "stop_reason": "end_turn",
                           "usage": {"input_tokens": 272, "output_tokens": 52}})
 
-    monkeypatch.setattr("idt_core.chat.claude_code.find_claude", lambda: "claude")
+    monkeypatch.setattr("idt_core.chat.claude_code.require_claude", lambda: "claude")
     monkeypatch.setattr("idt_core.chat.claude_code.check_subscription", lambda *a, **k: None)
     monkeypatch.setattr("idt_core.chat.claude_code.run_claude", fake)
     items = list(ClaudeCodeChatProvider("haiku").chat(
@@ -318,7 +601,7 @@ def test_chat_error_result_raises(monkeypatch):
     def fake(*a, **k):
         yield ("result", {"result": "Failed to authenticate", "is_error": True})
 
-    monkeypatch.setattr("idt_core.chat.claude_code.find_claude", lambda: "claude")
+    monkeypatch.setattr("idt_core.chat.claude_code.require_claude", lambda: "claude")
     monkeypatch.setattr("idt_core.chat.claude_code.check_subscription", lambda *a, **k: None)
     monkeypatch.setattr("idt_core.chat.claude_code.run_claude", fake)
     with pytest.raises(ClaudeCodeError, match="claude auth login"):

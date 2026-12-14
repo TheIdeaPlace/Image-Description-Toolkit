@@ -166,6 +166,11 @@ jobs:
           ./idt/dist/idt "$cmd" --help > /dev/null
         done
         echo "All CLI subcommands reachable in the frozen binary."
+        # The Claude Code provider imports app-kit (theideaplace_appkit) at module level:
+        # this proves the frozen binary bundles it. No claude on the runner, so
+        # "unavailable" is expected; a missing module is a traceback and a non-zero exit.
+        ./idt/dist/idt models --provider claude-code --json | tee claude-code-models.json
+        python3 -c "import json,sys; s=json.load(open('claude-code-models.json'))['claude-code']['status']; sys.exit(s not in ('ok','unavailable'))"
 
     - name: Verify ImageDescriber.app bundle
       run: |

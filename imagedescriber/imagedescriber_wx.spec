@@ -3,10 +3,13 @@
 import re
 import sys
 from pathlib import Path
-from PyInstaller.utils.hooks import collect_all
+from PyInstaller.utils.hooks import collect_all, collect_data_files
 
 # Get the project root (parent of imagedescriber/)
 project_root = Path(SPECPATH).parent
+
+# app-kit's package data (apps.json, read by its soundschemes module).
+appkit_datas = collect_data_files('theideaplace_appkit')
 
 # Collect all wxPython files
 wx_datas, wx_binaries, wx_hiddenimports = collect_all('wx')
@@ -49,7 +52,7 @@ a = Analysis(
     datas=[
         (str(project_root / 'scripts' / '*.json'), 'scripts'),
         (str(project_root / 'VERSION'), '.'),
-    ] + wx_datas + cv2_datas + mlx_vlm_datas + mlx_datas + torch_datas,
+    ] + wx_datas + cv2_datas + mlx_vlm_datas + mlx_datas + torch_datas + appkit_datas,
     hiddenimports=[
         # jaraco packages required by pkg_resources (setuptools >= 75)
         'jaraco', 'jaraco.text', 'jaraco.functools', 'jaraco.context',
@@ -155,6 +158,11 @@ a = Analysis(
         # this app and the standalone chat client.
         'shared.chat_worker_wx',
         'chat_worker_wx',
+        # app-kit (TheIdeaPlace/app-kit): the Claude Code provider's claude lookup,
+        # child environment, sign-in check and process tree.
+        'theideaplace_appkit',
+        'theideaplace_appkit.cli_agents',
+        'theideaplace_appkit.codex_app_server',
         'ollama',
         'openai',
         'anthropic',

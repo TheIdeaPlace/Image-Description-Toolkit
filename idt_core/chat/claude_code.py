@@ -14,6 +14,11 @@ same content in a different wrapper, not more of it.
 Chat tools (web search) are not offered: they are executed by the engine
 through provider-native tool calls, and the CLI's own tool loop has no way to
 call back into this process.
+
+Finding ``claude``, its environment, the sign-in check, the stop on an init
+event that shows an API key, and the process tree a Stop ends all come from
+``idt_core.providers.claude_code``, which takes them from app-kit's
+``theideaplace_appkit.cli_agents``.
 """
 from __future__ import annotations
 
@@ -25,7 +30,7 @@ from ..providers.claude_code import (
     ClaudeCodeError,
     DEFAULT_MODEL,
     check_subscription,
-    find_claude,
+    require_claude,
     result_error,
     run_claude,
     usage_tokens,
@@ -92,7 +97,7 @@ class ClaudeCodeChatProvider(ChatProvider):
         return self._model
 
     def chat(self, request: ChatRequest) -> Iterator[ChatYield]:
-        claude = find_claude()
+        claude = require_claude()
         check_subscription(claude)
         system, blocks = format_for_claude_code(request.messages, request.system_prompt)
         if not blocks:

@@ -1,3 +1,13 @@
+## [Unreleased] - 4.9.3
+
+### 🐛 Bug Fixes
+
+**Claude Code: a sturdier lookup and a cleaner environment**
+- The Claude Code provider now finds `claude` and checks its sign-in through app-kit's shared `cli_agents` module, as The Chat Place does.
+- The `claude` lookup skips `.cmd` shims and finds Homebrew installs when IDT is started from the Finder.
+- The environment strip now also covers Bedrock, Vertex and Foundry settings, and variables a host Claude Code session injects.
+- A run that Claude Code reports is about to use an API key, rather than the subscription, stops before it answers.
+
 ## [4.9.2] - 2026-12-14
 
 ### 🐛 Bug Fixes

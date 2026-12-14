@@ -14,11 +14,16 @@ image costs about what it costs through the API (1,876 input tokens for a
 12-megapixel photo, measured).
 
 Billing guard. The point is "never touch API credits", so nothing runs unless
-``claude auth status`` reports a claude.ai login, and every variable that would
-reroute the child onto an API key or another endpoint is stripped from its
-environment (``ANTHROPIC_API_KEY``, ``ANTHROPIC_AUTH_TOKEN``,
-``ANTHROPIC_BASE_URL``). ``--bare`` is deliberately not used: bare mode accepts
-*only* API-key auth.
+``claude auth status`` reports a claude.ai login; every variable that would
+reroute the child onto an API key, a cloud provider or another endpoint is
+stripped from its environment; and a run whose ``system/init`` event shows an
+API key or a token that isn't the subscription is stopped before it answers.
+``--bare`` is deliberately not used: bare mode accepts *only* API-key auth.
+
+Finding the native ``claude`` program, the child's environment, the sign-in
+check, the init-event check and the process tree come from app-kit's
+``theideaplace_appkit.cli_agents``, shared with The Chat Place. The wording the
+user sees, and the rule of accepting only a claude.ai sign-in, stay here.
 
 This runs as whoever is signed in to Claude Code on the machine. It is for a
 person using their own subscription, not for serving other users.
@@ -36,6 +41,10 @@ import threading
 from pathlib import Path
 from typing import Iterator, List, Optional, Sequence, Tuple
 
+# Absolute and at module level, so PyInstaller bundles it (it's also in every spec's
+# hiddenimports). A third-party package, so the same import works from source and frozen.
+from theideaplace_appkit import cli_agents
+
 from .base import BaseProvider, DescriptionResult
 
 __all__ = [
@@ -43,10 +52,12 @@ __all__ = [
     "DEFAULT_MODEL",
     "ClaudeCodeError",
     "ClaudeCodeProvider",
+    "ClaudeCodeSignInError",
     "auth_status",
     "check_subscription",
     "find_claude",
     "is_available",
+    "require_claude",
     "run_claude",
     "usage_tokens",
 ]
@@ -81,16 +92,6 @@ CLAUDE_CODE_MODEL_METADATA: dict = {
     },
 }
 
-#: Removed from the child's environment so it can only use the subscription
-#: login. CLAUDECODE is set inside a Claude Code session and would mark the
-#: child as nested.
-_STRIPPED_ENV = (
-    "ANTHROPIC_API_KEY",
-    "ANTHROPIC_AUTH_TOKEN",
-    "ANTHROPIC_BASE_URL",
-    "CLAUDECODE",
-)
-
 #: Replaces Claude Code's default system prompt, which is written for coding
 #: work and is most of the per-request overhead.
 DESCRIBE_SYSTEM_PROMPT = (
@@ -110,6 +111,9 @@ _INSTALL_HINT = (
     "Claude Code is not installed or not on PATH. "
     "Install it from https://claude.com/claude-code, then run: claude auth login"
 )
+
+#: How long ``claude auth status`` may take before it counts as not answering.
+AUTH_STATUS_TIMEOUT_SECONDS = 60
 
 
 #: Sign-in wording in the CLI's own failure text, used only to add advice.
@@ -136,17 +140,35 @@ class ClaudeCodeSignInError(ClaudeCodeError):
 
 
 def find_claude() -> Optional[str]:
-    """Path to the ``claude`` executable, or None."""
-    found = shutil.which("claude")
-    if found:
-        return found
-    for candidate in (
-        Path.home() / ".local" / "bin" / "claude.exe",
-        Path.home() / ".local" / "bin" / "claude",
-    ):
-        if candidate.is_file():
-            return str(candidate)
-    return None
+    """Path to the native ``claude`` program, or None.
+
+    ``cli_agents.find_claude`` only ever returns a native program: never an npm
+    ``claude.cmd`` shim (cmd.exe re-reads its arguments) or a Node script, and it
+    looks in the Homebrew, npm and native installers' folders by name, since an
+    app started from the Finder or a desktop menu doesn't get the shell's PATH.
+    """
+    return cli_agents.find_claude().path
+
+
+def _missing_message() -> str:
+    """Why no usable ``claude`` was found, in IDT's words."""
+    lookup = cli_agents.find_claude()
+    if lookup.reason == cli_agents.CLAUDE_IS_SCRIPT:
+        return (
+            f"The claude found at {lookup.refused} is an older npm install, which IDT "
+            "can't run safely. Install Claude Code's native version, then run: "
+            f"claude auth login. The install command is: {cli_agents.claude_install_command()}"
+        )
+    return _INSTALL_HINT
+
+
+def require_claude(claude: Optional[str] = None) -> str:
+    """``claude`` if given, else the native program's path; raises ClaudeCodeError
+    naming the fix when there isn't one."""
+    found = claude or find_claude()
+    if not found:
+        raise ClaudeCodeError(_missing_message())
+    return found
 
 
 def is_available() -> bool:
@@ -155,38 +177,46 @@ def is_available() -> bool:
 
 
 def _child_env(extra: Optional[dict] = None) -> dict:
-    env = dict(os.environ)
-    for name in _STRIPPED_ENV:
-        env.pop(name, None)
+    """The child's environment: ``cli_agents.claude_child_environment()`` (no API
+    keys, other endpoints, Bedrock, Vertex or Foundry, or variables a host Claude
+    Code session injects, CLAUDECODE among them), plus ``extra``."""
+    env = cli_agents.claude_child_environment()
     if extra:
         env.update(extra)
     return env
 
 
-def _no_window() -> int:
-    """Keep a console window from flashing up when a GUI app runs the CLI."""
-    return getattr(subprocess, "CREATE_NO_WINDOW", 0)
+def _status_problem(sign_in) -> str:
+    """IDT's message for a ``claude auth status`` that couldn't be asked or read."""
+    problem, detail = sign_in.problem, sign_in.detail
+    if problem == cli_agents.MISSING:
+        return _missing_message()
+    if problem == cli_agents.TIMED_OUT:
+        return f"Could not run 'claude auth status': no answer within {detail}"
+    if problem == cli_agents.NOT_STARTED:
+        return f"Could not run 'claude auth status': {detail}"
+    if problem == cli_agents.TOO_OLD:
+        return ("This version of Claude Code is too old to report its sign-in "
+                f"({detail}). Update it with: claude update")
+    return f"Could not read 'claude auth status': {detail}"
 
 
 def auth_status(claude: Optional[str] = None) -> dict:
-    """``claude auth status`` as a dict. Raises ClaudeCodeError if unreadable."""
-    claude = claude or find_claude()
-    if not claude:
-        raise ClaudeCodeError(_INSTALL_HINT)
-    try:
-        result = subprocess.run(
-            [claude, "auth", "status"],
-            capture_output=True, text=True, encoding="utf-8", errors="replace",
-            env=_child_env(), timeout=60, creationflags=_no_window(),
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise ClaudeCodeError(f"Could not run 'claude auth status': {exc}")
-    try:
-        return json.loads(result.stdout)
-    except json.JSONDecodeError:
-        raise ClaudeCodeError(
-            f"Could not read 'claude auth status': {(result.stdout or result.stderr).strip()}"
-        )
+    """``claude auth status`` as a dict (``loggedIn``, ``authMethod``,
+    ``apiProvider``, ``subscriptionType``, ``email``), from
+    ``cli_agents.check_claude_sign_in``. Raises ClaudeCodeError if it can't be
+    asked or read."""
+    claude = require_claude(claude)
+    sign_in = cli_agents.check_claude_sign_in(claude, timeout=AUTH_STATUS_TIMEOUT_SECONDS)
+    if not sign_in.known:
+        raise ClaudeCodeError(_status_problem(sign_in))
+    return {
+        "loggedIn": sign_in.logged_in,
+        "authMethod": sign_in.auth_method,
+        "apiProvider": sign_in.api_provider,
+        "subscriptionType": sign_in.subscription_type,
+        "email": sign_in.email,
+    }
 
 
 #: Set once a subscription login has been confirmed in this process, so chat
@@ -195,12 +225,21 @@ def auth_status(claude: Optional[str] = None) -> dict:
 _subscription_confirmed = False
 
 
+def _forget_subscription() -> None:
+    """Ask ``claude auth status`` again next time."""
+    global _subscription_confirmed
+    _subscription_confirmed = False
+
+
 def check_subscription(claude: Optional[str] = None, force: bool = False) -> None:
     """Raise ClaudeCodeError unless Claude Code is signed in to claude.ai.
 
     Any other auth method (an API key, a cloud provider) would bill something
     other than the subscription, which is exactly what this provider exists
-    to avoid, so it is refused rather than warned about.
+    to avoid, so it is refused rather than warned about. This is stricter than
+    ``cli_agents.ClaudeSignIn.subscription``, which also accepts
+    ``"oauth_token"`` (a ``claude setup-token`` token); IDT accepts only a
+    claude.ai sign-in, on purpose.
     """
     global _subscription_confirmed
     if _subscription_confirmed and not force:
@@ -230,10 +269,10 @@ def build_command(claude: str, model: str, system_prompt_file: str,
                   partial: bool = False, effort: Optional[str] = None) -> List[str]:
     """The ``claude -p`` command line.
 
-    The system prompt travels in a file, never as an argument: an npm install
-    on Windows is ``claude.cmd``, whose arguments pass through cmd.exe, where
-    a chat system prompt containing ``&``, ``%`` or a quote would be split or
-    expanded -- and a long one would hit the 32K command-line limit.
+    The system prompt travels in a file, never as an argument: a long one
+    would hit Windows' 32K command-line limit. (``find_claude`` never returns
+    an npm ``claude.cmd``, whose arguments cmd.exe would re-read, but the file
+    keeps the prompt off the command line whatever ``claude`` is.)
 
     ``disableAllHooks`` and ``--setting-sources project,local`` keep the
     user's own Claude Code setup out of every request: a Stop hook in
@@ -320,6 +359,27 @@ def result_error(data: dict) -> Optional[str]:
     return f"Claude Code: {message}"
 
 
+def init_event_problem(event: dict) -> Optional[str]:
+    """IDT's message when a stream-json ``system/init`` event shows the run is
+    about to use an API key or a token that isn't the subscription, else None.
+
+    Only an init event may be passed: ``cli_agents.claude_uses_api_key`` raises
+    ValueError for any other. ``claude auth status`` can report a claude.ai
+    sign-in while a settings file's ``env`` still hands Claude Code a key, which
+    only the init event shows.
+    """
+    if not cli_agents.claude_uses_api_key(event):
+        return None
+    source = event.get("apiKeySource")
+    if source in (None, "", "none"):
+        source = event.get("tokenSource")
+    return (
+        f"Claude Code is set to use '{source}', not a claude.ai subscription, so it "
+        "would bill an API account. Remove that key from Claude Code's settings or "
+        "environment, then run: claude auth login"
+    )
+
+
 def usage_tokens(data: dict) -> Tuple[int, int]:
     """(input, output) tokens from a ``result`` record; cached input counts."""
     usage = data.get("usage") or {}
@@ -350,11 +410,14 @@ def run_claude(
     ``("result", dict)``; raises ClaudeCodeError when no result arrives.
 
     A generator so chat can stream and cancel: closing it kills the process in
-    the ``finally``, the same contract as the SDK-backed chat providers.
+    the ``finally``, the same contract as the SDK-backed chat providers. The
+    child runs in a ``cli_agents.ProcessTree``, so a cancel or timeout ends
+    everything it started, not just ``claude`` itself.
+
+    Raises ClaudeCodeSignInError, before any answer, if the run's ``system/init``
+    event shows an API key or a token that isn't the subscription.
     """
-    claude = claude or find_claude()
-    if not claude:
-        raise ClaudeCodeError(_INSTALL_HINT)
+    claude = require_claude(claude)
 
     message = {"type": "user", "message": {"role": "user", "content": list(content)}}
     payload = json.dumps(message) + "\n"
@@ -366,15 +429,29 @@ def run_claude(
     # not pick up whatever project (and CLAUDE.md) the app happens to run in.
     scratch = tempfile.mkdtemp(prefix="idt-cc-")
     prompt_file = Path(scratch) / "system_prompt.txt"
+    # Hidden and started suspended on Windows until it is in a kill-on-close job;
+    # its own process group elsewhere.
+    tree = cli_agents.ProcessTree()
     try:
         prompt_file.write_text(system_prompt, encoding="utf-8")
         proc = subprocess.Popen(
             build_command(claude, model, str(prompt_file), partial, effort=effort),
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, encoding="utf-8", errors="replace",
-            cwd=scratch, env=_child_env(extra_env), creationflags=_no_window(),
+            cwd=scratch, env=_child_env(extra_env), **tree.popen_kwargs(),
         )
     except OSError as exc:
+        tree.close()
+        shutil.rmtree(scratch, ignore_errors=True)
+        raise ClaudeCodeError(f"Could not start Claude Code: {exc}")
+    try:
+        tree.attach(proc)
+    except OSError as exc:
+        # attach has already killed a child it couldn't resume.
+        tree.close()
+        for stream in (proc.stdin, proc.stdout, proc.stderr):
+            stream.close()
+        proc.wait()
         shutil.rmtree(scratch, ignore_errors=True)
         raise ClaudeCodeError(f"Could not start Claude Code: {exc}")
 
@@ -398,10 +475,10 @@ def run_claude(
 
     def on_timeout():
         timed_out.set()
-        proc.kill()
+        tree.kill()
 
-    threads = [threading.Thread(target=feed_stdin, daemon=True),
-               threading.Thread(target=drain_stderr, daemon=True)]
+    stderr_thread = threading.Thread(target=drain_stderr, daemon=True)
+    threads = [threading.Thread(target=feed_stdin, daemon=True), stderr_thread]
     for t in threads:
         t.start()
     timer = threading.Timer(timeout, on_timeout) if timeout else None
@@ -416,8 +493,16 @@ def run_claude(
                 event = json.loads(line)
             except json.JSONDecodeError:
                 continue
+            if not isinstance(event, dict):
+                continue
             kind = event.get("type")
-            if kind == "stream_event" and partial:
+            if kind == "system" and event.get("subtype") == "init":
+                problem = init_event_problem(event)
+                if problem:
+                    # The finally below kills the run before it sends anything.
+                    _forget_subscription()
+                    raise ClaudeCodeSignInError(problem)
+            elif kind == "stream_event" and partial:
                 inner = event.get("event") or {}
                 if inner.get("type") == "content_block_delta":
                     delta = inner.get("delta") or {}
@@ -430,13 +515,17 @@ def run_claude(
         if timer:
             timer.cancel()
         if proc.poll() is None:
-            proc.kill()
+            tree.kill()
             proc.wait()
+        # Always: on Windows closing the job ends anything the run left behind.
+        tree.close()
         shutil.rmtree(scratch, ignore_errors=True)
 
     if timed_out.is_set():
         raise ClaudeCodeError(f"Claude Code did not finish within {int(timeout)}s")
     if result is None:
+        # The process has exited, so its stderr is at its end; let the reader catch up.
+        stderr_thread.join(timeout=5)
         detail = "".join(stderr_lines).strip()[:500] or f"exit code {proc.returncode}"
         raise ClaudeCodeError(f"Claude Code returned no result: {detail}")
     _record_stats(result)
@@ -500,9 +589,7 @@ class ClaudeCodeProvider(BaseProvider):
         self._model = model or DEFAULT_MODEL
         #: GenerationOptions; None means automatic.
         self._options = options
-        self._claude = find_claude()
-        if not self._claude:
-            raise ClaudeCodeError(_INSTALL_HINT)
+        self._claude = require_claude()
         if check_auth:
             check_subscription(self._claude)
 
