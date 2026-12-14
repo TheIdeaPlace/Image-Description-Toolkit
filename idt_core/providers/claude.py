@@ -5,9 +5,44 @@ Reads ANTHROPIC_API_KEY from the environment (standard SDK behavior).
 from __future__ import annotations
 
 import base64
-from typing import Optional
+from typing import Optional, Tuple
 
 from .base import BaseProvider, DescriptionResult
+
+#: The API refuses images over 5 MB once base64-encoded, and base64 grows the
+#: payload by a third. Shared with the Claude Code provider and chat
+#: attachments; it lives here so the Claude API path needs nothing from app-kit.
+MAX_IMAGE_BYTES = 3_700_000
+
+#: Long edge for a downscaled image. The API resizes anything larger to about
+#: this before the model sees it, so nothing visible is lost.
+FIT_LONG_EDGE = 1568
+
+#: Claude refuses a picture with either side over this many pixels, whatever
+#: its size in bytes ("At least one of the image dimensions exceed max allowed
+#: size: 8000 pixels"). A panorama can be well under the byte limit and still
+#: over it: one failed in a 4.9.0 test run, 11/18/2026.
+MAX_IMAGE_SIDE = 8000
+
+#: The picture types the API takes. Anything else (a BMP or TIFF that reached
+#: here unconverted) is sent as a JPEG rather than refused.
+ACCEPTED_TYPES = frozenset({"image/jpeg", "image/png", "image/gif", "image/webp"})
+
+
+def fit_image(image_bytes: bytes, mime_type: str) -> Tuple[bytes, str]:
+    """``(bytes, mime)`` Claude will take; unchanged when it already is.
+
+    A 24 or 48 MP phone JPEG, or a large PNG scan, is over the byte limit, a
+    panorama can be over the side limit, and either would otherwise fail on
+    every attempt.
+    """
+    try:
+        from idt_core.converter import fit_image as _fit
+    except ImportError:   # frozen mode
+        from converter import fit_image as _fit
+
+    return _fit(image_bytes, mime_type, MAX_IMAGE_BYTES, FIT_LONG_EDGE,
+                max_side=MAX_IMAGE_SIDE, accepted_types=ACCEPTED_TYPES)
 
 # The list below is no longer the source of truth for *which* models exist --
 # `catalog.py` asks `GET /v1/models` that, and this list is the offline fallback
@@ -431,7 +466,6 @@ class ClaudeProvider(BaseProvider):
 
     def describe(self, image_bytes: bytes, mime_type: str, prompt: str) -> DescriptionResult:
         from ..generation import send_with_fallback, with_extra_body
-        from .claude_code import fit_image
 
         # Claude rejects images over 5 MB; a phone photo often is. Same limits
         # Claude Code uses.

@@ -198,6 +198,31 @@ def test_adapter_keeps_claude_codes_message_and_halts(monkeypatch, tmp_path):
     assert "API key" not in str(info.value)
 
 
+@pytest.mark.parametrize("message", [
+    "This version of Claude Code is too old to report its sign-in (unknown command "
+    "'auth'). Update it with: claude update",
+    "The claude found at C:\\npm\\claude.cmd is an older npm install, which IDT can't "
+    "run safely. Install Claude Code's native version, then run: claude auth login.",
+])
+def test_adapter_treats_claude_code_setup_problems_as_unavailable(monkeypatch, tmp_path,
+                                                                  message):
+    """A Claude Code too old to report its sign-in, or an older npm install, is a setup
+    problem: not retried, and it stops the batch."""
+    import ai_providers
+    import idt_core.converter as conv
+
+    class _Setup:
+        def __init__(self, *a, **k):
+            raise cc.ClaudeCodeError(message)
+    monkeypatch.setattr(cc, "ClaudeCodeProvider", _Setup)
+    monkeypatch.setattr(conv, "load_for_api", lambda p: (b"x", "image/jpeg"))
+    img = tmp_path / "a.jpg"
+    img.write_bytes(b"x")
+    with pytest.raises(ProviderError) as info:
+        ai_providers.ClaudeCodeProvider().describe_image(str(img), "describe", "haiku")
+    assert info.value.kind == ErrorKind.UNAVAILABLE
+
+
 def test_real_processing_worker_records_kind_and_flags_event(monkeypatch):
     posted = []
     monkeypatch.setattr(workers_wx.wx, "PostEvent", lambda win, evt: posted.append(evt))

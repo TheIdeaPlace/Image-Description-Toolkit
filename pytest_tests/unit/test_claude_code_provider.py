@@ -678,3 +678,164 @@ def test_idt_models_reports_claude_code_status(monkeypatch, capsys):
     cmd_models(args)
     out = json.loads(capsys.readouterr().out)
     assert out == {"claude-code": {"status": "ok", "models": ["haiku", "sonnet", "opus"]}}
+
+
+# ---------------------------------------------------------------------------
+# PR #557 review: setup failure, OAuth token, older npm installs, process cleanup
+# ---------------------------------------------------------------------------
+
+def test_a_sign_in_error_is_a_setup_failure():
+    """idt describe stops on the first one rather than failing each remaining image."""
+    from idt_core.pipeline import is_setup_failure
+
+    assert is_setup_failure(ClaudeCodeSignInError("signed out"))
+    assert not is_setup_failure(ClaudeCodeError("a run failed"))
+
+
+def test_init_event_with_a_setup_token_is_refused():
+    """cli_agents counts CLAUDE_CODE_OAUTH_TOKEN as the subscription; IDT accepts only
+    a claude.ai sign-in, as check_subscription does."""
+    message = claude_code.init_event_problem(
+        {"type": "system", "subtype": "init", "apiKeySource": "none",
+         "tokenSource": "CLAUDE_CODE_OAUTH_TOKEN"})
+    assert message and "CLAUDE_CODE_OAUTH_TOKEN" in message
+    assert "claude auth login" in message
+
+
+INIT_REFUSING_CLI = textwrap.dedent('''
+    import json, sys
+    sys.stdin.readline()
+    print(json.dumps({"type": "system", "subtype": "init",
+                      "apiKeySource": "ANTHROPIC_API_KEY"}), flush=True)
+    print(json.dumps({"type": "result", "subtype": "success", "is_error": False,
+                      "result": "billed to a key"}), flush=True)
+''')
+
+
+def test_an_init_refusal_ends_an_idt_describe_run_after_one_image(tmp_path, monkeypatch):
+    from PIL import Image
+
+    from idt_core.pipeline import RunOptions, WorkspacePipeline
+    from idt_core.workspace import Workspace
+
+    script = tmp_path / "refusing_cli.py"
+    script.write_text(INIT_REFUSING_CLI, encoding="utf-8")
+    runs = []
+
+    def command(claude, model, prompt_file, partial=False, effort=None):
+        runs.append(model)
+        return [sys.executable, str(script)]
+
+    monkeypatch.setattr(claude_code, "build_command", command)
+    monkeypatch.setattr(claude_code, "find_claude", lambda: "claude")
+    src = tmp_path / "Pics"
+    src.mkdir()
+    for n in range(4):
+        Image.new("RGB", (8, 8), (n * 40, 0, 0)).save(src / f"{n}.jpg", "JPEG")
+    ws = Workspace.create(tmp_path / "WS")
+    ws.add_source_folder(src, recursive=True)
+    pipeline = WorkspacePipeline(ws, ClaudeCodeProvider(check_auth=False))
+    events = list(pipeline.run(RunOptions(prompt_name="none", prompt_text="",
+                                          extract_metadata=False)))
+    assert len(runs) == 1, "the other three images aren't sent"
+    assert len(events) == 1 and "ANTHROPIC_API_KEY" in events[0].error
+    assert "ANTHROPIC_API_KEY" in pipeline.halted and pipeline.not_tried == 3
+
+
+def test_idt_models_names_an_older_npm_install(tmp_path, monkeypatch, capsys):
+    from cli.main import cmd_models
+
+    shim = tmp_path / "claude.cmd"
+    shim.write_text('@node "%~dp0/node_modules/@anthropic-ai/claude-code/cli.js" %*',
+                    encoding="utf-8")
+    monkeypatch.setattr("shutil.which", lambda name, *a, **k: str(shim))
+    monkeypatch.setattr(cli_agents, "claude_native_candidates", lambda: [])
+    args = SimpleNamespace(provider="claude-code", json_out=True, refresh=False,
+                           all=False, ollama_host="http://localhost:11434")
+    cmd_models(args)
+    entry = json.loads(capsys.readouterr().out)["claude-code"]
+    assert entry["status"] == "unavailable"
+    assert "npm" in entry["error"] and cli_agents.claude_install_command() in entry["error"]
+
+
+def test_a_program_that_wont_start_closes_the_tree(tmp_path, monkeypatch, recording_tree):
+    monkeypatch.setattr(
+        claude_code, "build_command",
+        lambda claude, model, prompt_file, partial=False, effort=None:
+            [str(tmp_path / "no-such-program.exe")],
+    )
+    with pytest.raises(ClaudeCodeError, match="Could not start Claude Code"):
+        list(run_claude(_text("ok"), "haiku", "sys", claude="x"))
+    assert recording_tree[-1] == "close" and "attach" not in recording_tree
+
+
+class _UnattachableTree(cli_agents.ProcessTree):
+    closed = False
+
+    def attach(self, process):
+        # As cli_agents does when it can't resume a suspended child.
+        process.kill()
+        raise OSError("could not resume")
+
+    def close(self):
+        _UnattachableTree.closed = True
+        super().close()
+
+
+def test_a_failed_attach_reports_and_cleans_up(fake_cli, monkeypatch):
+    _UnattachableTree.closed = False
+    monkeypatch.setattr(cli_agents, "ProcessTree", _UnattachableTree)
+    with pytest.raises(ClaudeCodeError, match="Could not start Claude Code: could not resume"):
+        list(run_claude(_text("ok"), "haiku", "sys", claude="x"))
+    assert _UnattachableTree.closed
+
+
+class _PowerlessTree(cli_agents.ProcessTree):
+    """A tree whose kill and close do nothing: no job on Windows, taskkill failing."""
+
+    def kill(self):
+        pass
+
+    def close(self):
+        pass
+
+
+def test_a_cancel_ends_the_child_even_when_the_tree_cannot(fake_cli, monkeypatch):
+    monkeypatch.setattr(cli_agents, "ProcessTree", _PowerlessTree)
+    gen = run_claude(_text("slow"), "haiku", "sys", partial=True, claude="x")
+    next(gen)
+    started = time.monotonic()
+    gen.close()
+    assert time.monotonic() - started < 15, "proc.kill() ends the child; wait() didn't hang"
+
+
+def test_a_grandchild_ends_with_a_finished_run(tmp_path, monkeypatch):
+    """A run that ends normally also ends what it started, on every platform: the tree is
+    closed before the child is reaped, so the process group can still be signalled."""
+    pid_file = tmp_path / "grandchild.pid"
+    script = tmp_path / "parent_cli.py"
+    script.write_text(textwrap.dedent(f'''
+        import json, subprocess, sys
+        sys.stdin.readline()
+        # Its own streams, so the run's stdout ends when the parent exits.
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL)
+        open({str(pid_file)!r}, "w", encoding="utf-8").write(str(child.pid))
+        print(json.dumps({{"type": "result", "subtype": "success", "is_error": False,
+                           "result": "done"}}), flush=True)
+    '''), encoding="utf-8")
+    monkeypatch.setattr(
+        claude_code, "build_command",
+        lambda claude, model, prompt_file, partial=False, effort=None:
+            [sys.executable, str(script)],
+    )
+    started = time.monotonic()
+    events = list(run_claude(_text("ok"), "haiku", "sys", claude="x"))
+    assert events[-1][0] == "result"
+    assert time.monotonic() - started < 60
+    pid = int(pid_file.read_text(encoding="utf-8"))
+    deadline = time.monotonic() + 15
+    while _alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.2)
+    assert not _alive(pid)

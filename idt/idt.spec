@@ -157,13 +157,6 @@ a = Analysis(
         #      lookup, child environment, sign-in check and process tree ----
         'theideaplace_appkit',
         'theideaplace_appkit.cli_agents',
-        'theideaplace_appkit.codex_app_server',
-        # theideaplace_appkit.ai (secrets, keys, prices): bundled ahead of IDT's keys and
-        # pricing moving onto it.
-        'theideaplace_appkit.ai',
-        'theideaplace_appkit.ai.secrets',
-        'theideaplace_appkit.ai.keys',
-        'theideaplace_appkit.ai.prices',
 
         # ---- HTTP / network ----
         'requests', 'requests.adapters', 'requests.packages',

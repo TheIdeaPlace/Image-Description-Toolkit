@@ -17,7 +17,10 @@ Billing guard. The point is "never touch API credits", so nothing runs unless
 ``claude auth status`` reports a claude.ai login; every variable that would
 reroute the child onto an API key, a cloud provider or another endpoint is
 stripped from its environment; and a run whose ``system/init`` event shows an
-API key or a token that isn't the subscription is stopped before it answers.
+API key or a token that isn't the subscription is stopped as soon as Claude
+Code reports it. The init event only arrives after the message has been
+written, so one request may already have gone out by then; the batch stops on
+that first run rather than repeating it.
 ``--bare`` is deliberately not used: bare mode accepts *only* API-key auth.
 
 Finding the native ``claude`` program, the child's environment, the sign-in
@@ -57,6 +60,7 @@ __all__ = [
     "check_subscription",
     "find_claude",
     "is_available",
+    "missing_message",
     "require_claude",
     "run_claude",
     "usage_tokens",
@@ -133,6 +137,10 @@ class ClaudeCodeSignInError(ClaudeCodeError):
     stop on it rather than try each remaining image.
     """
 
+    #: Read by ``pipeline.is_setup_failure``: ``idt describe`` stops the run on
+    #: the first one instead of failing each remaining image.
+    setup = True
+
 
 # ---------------------------------------------------------------------------
 # Locating and checking the CLI
@@ -150,7 +158,7 @@ def find_claude() -> Optional[str]:
     return cli_agents.find_claude().path
 
 
-def _missing_message() -> str:
+def missing_message() -> str:
     """Why no usable ``claude`` was found, in IDT's words."""
     lookup = cli_agents.find_claude()
     if lookup.reason == cli_agents.CLAUDE_IS_SCRIPT:
@@ -167,7 +175,7 @@ def require_claude(claude: Optional[str] = None) -> str:
     naming the fix when there isn't one."""
     found = claude or find_claude()
     if not found:
-        raise ClaudeCodeError(_missing_message())
+        raise ClaudeCodeError(missing_message())
     return found
 
 
@@ -189,8 +197,6 @@ def _child_env(extra: Optional[dict] = None) -> dict:
 def _status_problem(sign_in) -> str:
     """IDT's message for a ``claude auth status`` that couldn't be asked or read."""
     problem, detail = sign_in.problem, sign_in.detail
-    if problem == cli_agents.MISSING:
-        return _missing_message()
     if problem == cli_agents.TIMED_OUT:
         return f"Could not run 'claude auth status': no answer within {detail}"
     if problem == cli_agents.NOT_STARTED:
@@ -361,18 +367,30 @@ def result_error(data: dict) -> Optional[str]:
 
 def init_event_problem(event: dict) -> Optional[str]:
     """IDT's message when a stream-json ``system/init`` event shows the run is
-    about to use an API key or a token that isn't the subscription, else None.
+    about to use an API key or a token that isn't a claude.ai sign-in, else None.
 
     Only an init event may be passed: ``cli_agents.claude_uses_api_key`` raises
     ValueError for any other. ``claude auth status`` can report a claude.ai
     sign-in while a settings file's ``env`` still hands Claude Code a key, which
     only the init event shows.
+
+    ``cli_agents`` counts a ``CLAUDE_CODE_OAUTH_TOKEN`` (a ``claude setup-token``
+    token) as the subscription; IDT refuses it here too, as ``check_subscription``
+    refuses ``oauth_token``, so both checks follow the same rule.
     """
-    if not cli_agents.claude_uses_api_key(event):
+    token_source = event.get("tokenSource")
+    if cli_agents.claude_uses_api_key(event):
+        source = event.get("apiKeySource")
+        if source in (None, "", "none"):
+            source = token_source
+    elif token_source == "CLAUDE_CODE_OAUTH_TOKEN":
+        return (
+            "Claude Code is set to use a CLAUDE_CODE_OAUTH_TOKEN, not a claude.ai "
+            "sign-in. Remove that token from Claude Code's settings or environment, "
+            "then run: claude auth login"
+        )
+    else:
         return None
-    source = event.get("apiKeySource")
-    if source in (None, "", "none"):
-        source = event.get("tokenSource")
     return (
         f"Claude Code is set to use '{source}', not a claude.ai subscription, so it "
         "would bill an API account. Remove that key from Claude Code's settings or "
@@ -415,7 +433,8 @@ def run_claude(
     everything it started, not just ``claude`` itself.
 
     Raises ClaudeCodeSignInError, before any answer, if the run's ``system/init``
-    event shows an API key or a token that isn't the subscription.
+    event shows an API key or a token that isn't the subscription. That event
+    comes after the message is written, so a request may already have gone.
     """
     claude = require_claude(claude)
 
@@ -487,6 +506,7 @@ def run_claude(
         timer.start()
 
     result = None
+    finished = False   # stdout ended on its own, rather than an error, Stop or init refusal
     try:
         for line in proc.stdout:
             try:
@@ -499,7 +519,8 @@ def run_claude(
             if kind == "system" and event.get("subtype") == "init":
                 problem = init_event_problem(event)
                 if problem:
-                    # The finally below kills the run before it sends anything.
+                    # The finally below kills the run. Claude Code sends init only
+                    # after reading the message, so a request may already be out.
                     _forget_subscription()
                     raise ClaudeCodeSignInError(problem)
             elif kind == "stream_event" and partial:
@@ -510,15 +531,25 @@ def run_claude(
                         yield ("delta", delta["text"])
             elif kind == "result":
                 result = event
-        proc.wait()
+        finished = True
     finally:
         if timer:
             timer.cancel()
-        if proc.poll() is None:
+        # No proc.poll() here: outside Windows it reaps the child, after which
+        # cli_agents rightly refuses to signal its process group.
+        if not finished or timed_out.is_set():
             tree.kill()
-            proc.wait()
-        # Always: on Windows closing the job ends anything the run left behind.
+            # Ends the child even if the tree couldn't (no job on Windows and a
+            # failed taskkill); harmless when it has already gone.
+            try:
+                proc.kill()
+            except OSError:
+                pass
+        # Before wait(), on every path: closing the job (Windows) or killing the
+        # process group (elsewhere) ends anything the run left behind. A child
+        # that has already exited keeps its exit code.
         tree.close()
+        proc.wait()
         shutil.rmtree(scratch, ignore_errors=True)
 
     if timed_out.is_set():
@@ -537,37 +568,11 @@ def run_claude(
 # ---------------------------------------------------------------------------
 
 
-#: The API refuses images over 5 MB once base64-encoded, and base64 grows the
-#: payload by a third. The first prototype never hit this because Claude
-#: Code's Read tool resized for it; sending the bytes inline means doing it here.
-MAX_IMAGE_BYTES = 3_700_000
-
-#: Long edge for a downscaled image. The API resizes anything larger to about
-#: this before the model sees it, so nothing visible is lost.
-FIT_LONG_EDGE = 1568
-
-#: Claude refuses a picture with either side over this many pixels, whatever
-#: its size in bytes ("At least one of the image dimensions exceed max allowed
-#: size: 8000 pixels"). A panorama can be well under the byte limit and still
-#: over it: one failed in Kelly's 4.9.0 test run, 11/18/2026.
-MAX_IMAGE_SIDE = 8000
-
-#: The picture types the API takes. Anything else (a BMP or TIFF that reached
-#: here unconverted) is sent as a JPEG rather than refused.
-ACCEPTED_TYPES = frozenset({"image/jpeg", "image/png", "image/gif", "image/webp"})
-
-
-def fit_image(image_bytes: bytes, mime_type: str) -> Tuple[bytes, str]:
-    """``(bytes, mime)`` Claude will take; unchanged when it already is.
-
-    A 24 or 48 MP phone JPEG, or a large PNG scan, is over the byte limit, a
-    panorama can be over the side limit, and either would otherwise fail on
-    every attempt.
-    """
-    from idt_core.converter import fit_image as _fit
-
-    return _fit(image_bytes, mime_type, MAX_IMAGE_BYTES, FIT_LONG_EDGE,
-                max_side=MAX_IMAGE_SIDE, accepted_types=ACCEPTED_TYPES)
+# The image limits and fit_image live in providers.claude, so the Claude API
+# path doesn't import app-kit; re-exported here for existing callers.
+from .claude import (  # noqa: E402
+    ACCEPTED_TYPES, FIT_LONG_EDGE, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, fit_image,
+)
 
 
 def image_block(image_bytes: bytes, mime_type: str) -> dict:
