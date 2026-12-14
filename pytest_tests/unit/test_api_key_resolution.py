@@ -449,6 +449,9 @@ class TestStoreResolutionOrder:
             raise ValueError("bad name")
 
         monkeypatch.setattr(key_module, "_store", _REAL_STORE)
+        # app-kit's SecretStore is the store on Windows and Linux; a Mac
+        # uses the security tool instead.
+        monkeypatch.setattr(key_module.sys, "platform", "linux")
         monkeypatch.setattr(shared_secrets, "SecretStore", broken)
         assert key_module.credential_store_name() == ""
         assert key_module.resolve_api_key("claude") == "from-config"
