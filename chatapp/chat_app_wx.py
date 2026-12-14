@@ -749,8 +749,8 @@ class ApiKeysDialog(wx.Dialog):
             labels = {p: label for p, label in self.PROVIDERS}
             names = ", ".join(labels.get(p, p) for p in failed)
             wx.MessageBox(
-                f"Could not save the key for: {names} — neither the "
-                f"credential store nor the configuration file accepted it.",
+                f"Could not save the key for: {names}. It wasn't accepted by "
+                f"{credential_store_name() or 'the configuration file'}.",
                 "Save failed", wx.OK | wx.ICON_ERROR, self)
             self._refresh_status()
             return

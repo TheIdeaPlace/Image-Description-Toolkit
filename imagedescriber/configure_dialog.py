@@ -1883,8 +1883,8 @@ class ConfigureDialog(wx.Dialog):
         previous = self._selected_api_key_provider()
         self.api_keys_list.Clear()
         # Remembered for the buttons: looking a source up again on every
-        # arrow press would run the Keychain's `security` tool per key press
-        # on a Mac.
+        # arrow press would read the system's credential store per key press
+        # (the Keychain's `security` tool on a Mac, `secret-tool` on Linux).
         self._api_key_sources = {}
         known = set()
         for label, canonical in ApiKeyEditDialog.PROVIDER_CHOICES:

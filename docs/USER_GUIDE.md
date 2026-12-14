@@ -155,7 +155,7 @@ Claude (through the API) and OpenAI need an API key. Ollama, Claude Code, Codex,
 
 **Saving the key: the easy way**
 
-In ImageDescriber, open **Tools → Configure Settings** (on a Mac, **ImageDescriber → Preferences**) and go to the **API Keys** tab. The list has one row per provider (OpenAI, Claude (Anthropic) and Ollama Web Search), each saying whether a key is set and where it comes from. Arrow to the provider, then choose the button after the list: it reads **Add Key** when that provider has no key and **Replace Key** when it has one. A box for that provider's key opens, titled for example "Add Claude (Anthropic) API Key" or "Replace Claude (Anthropic) API Key", with the cursor already in it; paste the key and press Enter, which chooses OK. The key is saved in Windows Credential Manager or the macOS Keychain. Both ImageDescriber and `idt` use it, so you only enter it once.
+In ImageDescriber, open **Tools → Configure Settings** (on a Mac, **ImageDescriber → Preferences**) and go to the **API Keys** tab. The list has one row per provider (OpenAI, Claude (Anthropic) and Ollama Web Search), each saying whether a key is set and where it comes from. Arrow to the provider, then choose the button after the list: it reads **Add Key** when that provider has no key and **Replace Key** when it has one. A box for that provider's key opens, titled for example "Add Claude (Anthropic) API Key" or "Replace Claude (Anthropic) API Key", with the cursor already in it; paste the key and press Enter, which chooses OK. The key is saved in Windows Credential Manager, the macOS Keychain or the Secret Service on Linux. Both ImageDescriber and `idt` use it, so you only enter it once.
 
 **Checking that a key works**
 
@@ -169,7 +169,7 @@ IDT looks in these places, in this order, and uses the first key it finds:
    - Windows, permanent: Control Panel → System → Environment Variables → New.
    - Windows, current Command Prompt only: `set ANTHROPIC_API_KEY=sk-ant-...`
    - macOS: add `export ANTHROPIC_API_KEY="sk-ant-..."` to `~/.zshrc`.
-2. The key saved through **Configure → API Keys** (Windows Credential Manager or the macOS Keychain).
+2. The key saved through **Configure → API Keys** (Windows Credential Manager, the macOS Keychain or the Secret Service on Linux).
 3. The `api_keys` section of your `image_describer_config.json` settings file. Older versions of ImageDescriber saved keys there, and it is still used on a system with no credential store.
 4. A plain text key file, from older versions of IDT: `claude.txt` or `anthropic.txt` for Claude, `openai_api_key.txt` or `openai.txt` for OpenAI. IDT looks for it in the current folder and, for the installed programs, in the folder that holds `idt.exe` or `ImageDescriber.exe`. The file must contain only the key: no label, no second key, nothing else.
 
@@ -247,7 +247,7 @@ If you installed via a virtual environment, activate it first (`.winenv\Scripts\
 2. To remove configuration and cache data, delete the `~/.idt/` directory:
    - **Windows:** `rmdir /s %USERPROFILE%\.idt`
    - **macOS/Linux:** `rm -rf ~/.idt`
-3. To remove ImageDescriber's settings too, delete its settings folder: `%APPDATA%\IDT` on Windows, `~/Library/Application Support/IDT` on macOS. API keys saved through Configure are in Windows Credential Manager or the macOS Keychain, under "Image Description Toolkit"; remove them there, or with **Delete Key** in Configure before you uninstall.
+3. To remove ImageDescriber's settings too, delete its settings folder: `%APPDATA%\IDT` on Windows, `~/Library/Application Support/IDT` on macOS. API keys saved through Configure are in Windows Credential Manager, the macOS Keychain or the Secret Service on Linux, under "Image Description Toolkit"; remove them there, or with **Delete Key** in Configure before you uninstall.
 4. Your `.idtw` workspace bundles are not removed — delete them manually if desired.
 
 **From source**

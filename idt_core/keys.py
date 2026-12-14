@@ -23,17 +23,19 @@ Saved keys stay where they are. IDT has always kept each key under the name
 "Image Description Toolkit" and the provider's IDT name ("claude", "openai",
 "ollama.com"): on Windows the credential target "Image Description
 Toolkit/claude" with user name "idt", on a Mac the Keychain service "Image
-Description Toolkit" with that account. app-kit's ``SecretStore`` reads and
-writes exactly those, so nothing has to be moved or entered again. What did
-change is how the Mac's Keychain is reached: through the Security framework
-in memory, no longer ``security add-generic-password -w <key>``, which put
-the key on a command line.
+Description Toolkit" with that account. On Windows and Linux app-kit's
+``SecretStore`` reads and writes exactly those, so nothing has to be moved or
+entered again. On a Mac IDT keeps using the ``security`` tool, so its
+Keychain items keep trusting that tool and no IDT program is asked for
+permission (see :class:`_MacSecurityToolStore`). What changed there is that a
+key is saved through ``security -i`` on standard input, no longer
+``security add-generic-password -w <key>``, which put it on a command line.
 
 Nothing here logs or prints a key, or any prefix of one.
 """
 from __future__ import annotations
 
-import os
+import re
 import sys
 from pathlib import Path
 from typing import List, Optional
@@ -110,11 +112,85 @@ def requires_api_key(provider: str) -> bool:
 # The system's credential store
 # ---------------------------------------------------------------------------
 
-def _store() -> Optional[_secrets.SecretStore]:
-    """IDT's ``SecretStore``, or None when this computer has none (Linux
-    without ``secret-tool``). Built on each call: it holds no state beyond
-    its names, and tests change ``_CRED_SERVICE``."""
+#: What a key may hold to go through ``security -i``: printable ASCII with no
+#: spaces, quotes or backslashes. Every Anthropic, OpenAI and Ollama key fits.
+_SECURITY_SAFE = re.compile(r"[!#-\[\]-~]{1,1000}")
+
+
+class _MacSecurityToolStore:
+    """The macOS Keychain through the ``security`` tool, as IDT has always
+    used it, with app-kit's ``SecretStore`` interface (load, save, delete).
+
+    Why not app-kit's Security-framework store: a Keychain item trusts the
+    program that created it. IDT's items were created by ``/usr/bin/security``,
+    so every IDT program (idt, ImageDescriber, IDT Chat) reads them through
+    that tool without a prompt. Read through the framework, each item would
+    ask each program for permission, once per key, on the UI thread, and an
+    item the framework creates would ask the other two programs and older
+    versions of IDT. Through ``security``, keys saved before and after this
+    change behave the same, with no prompts.
+
+    The key never goes on a command line: ``save`` sends the
+    ``add-generic-password`` command to ``security -i`` on standard input,
+    and ``load`` reads it from standard output.
+    """
+
+    _TIMEOUT = 15
+
+    def __init__(self, service: str):
+        self.service = service
+
+    def _run(self, args, stdin: Optional[str] = None):
+        import subprocess
+
+        return subprocess.run(["security", *args], input=stdin, capture_output=True,
+                              text=True, timeout=self._TIMEOUT)
+
+    def load(self, name: str) -> Optional[str]:
+        try:
+            done = self._run(["find-generic-password", "-s", self.service, "-a", name, "-w"])
+        except Exception:  # noqa: BLE001 - an unreadable store reads as nothing kept
+            return None
+        if done.returncode != 0:
+            return None
+        return done.stdout.strip() or None
+
+    def save(self, name: str, value: str) -> None:
+        if not _SECURITY_SAFE.fullmatch(value or "") or not _SECURITY_SAFE.fullmatch(name):
+            raise ValueError("That key has characters the Keychain tool can't take.")
+        if '"' in self.service or "\\" in self.service:
+            raise ValueError("The Keychain service name can't hold quotes.")
+        # -U updates an existing item instead of failing on it.
+        command = (f'add-generic-password -U -s "{self.service}" -a "{name}" '
+                   f'-w "{value}"\n')
+        try:
+            self._run(["-i"], stdin=command)
+        except Exception as exc:  # noqa: BLE001
+            raise _secrets.SecretStoreError(
+                f"The Keychain tool didn't run: {type(exc).__name__}") from None
+        # security -i doesn't reliably report a failed command in its exit
+        # code, so the save counts only if the key reads back.
+        if self.load(name) != value:
+            raise _secrets.SecretStoreError("The Keychain didn't keep the key.")
+
+    def delete(self, name: str) -> bool:
+        try:
+            done = self._run(["delete-generic-password", "-s", self.service, "-a", name])
+        except Exception as exc:  # noqa: BLE001
+            raise _secrets.SecretStoreError(
+                f"The Keychain tool didn't run: {type(exc).__name__}") from None
+        return done.returncode == 0
+
+
+def _store():
+    """IDT's store, or None when this computer has none (Linux without
+    ``secret-tool``): app-kit's ``SecretStore`` on Windows and Linux, the
+    ``security`` tool on a Mac (see :class:`_MacSecurityToolStore`). Built on
+    each call: it holds no state beyond its names, and tests change
+    ``_CRED_SERVICE``."""
     try:
+        if sys.platform == "darwin":
+            return _MacSecurityToolStore(_CRED_SERVICE)
         store = _secrets.SecretStore(_CRED_SERVICE, user_name=_CRED_USER)
         return store if store.available() else None
     except Exception:  # noqa: BLE001 - a store that can't be set up is no store
@@ -122,8 +198,12 @@ def _store() -> Optional[_secrets.SecretStore]:
 
 
 def credential_store_name() -> str:
-    """Human name of the system's store, or "" when this computer has none."""
-    return _secrets.store_name() if _store() is not None else ""
+    """Human name of the system's store, for "Keys are saved to ...", or ""
+    when this computer has none."""
+    if _store() is None:
+        return ""
+    name = _secrets.store_name()
+    return "the Secret Service" if name == "Secret Service" else name
 
 
 # ---------------------------------------------------------------------------
@@ -135,13 +215,6 @@ def _search_dirs() -> List[Path]:
     if getattr(sys, "frozen", False):
         dirs.append(Path(sys.executable).parent)
     return dirs
-
-
-def _from_env(name: str) -> Optional[str]:
-    var = ENV_VARS.get(name)
-    if not var:
-        return None
-    return (os.environ.get(var) or "").strip() or None
 
 
 def _from_config(name: str) -> Optional[str]:
@@ -279,19 +352,21 @@ def store_api_key(provider: str, value: str) -> str:
     """Store a key preferring the system's store, falling back to the config file.
 
     Returns where the key landed -- ``"credential store"`` or ``"config
-    file"`` -- or ``""`` when both destinations failed. The fallback exists
-    for computers with no store (Linux without ``secret-tool``): a settings
+    file"`` -- or ``""`` when it wasn't saved. The fallback exists only for
+    computers with no store (Linux without ``secret-tool``): a settings
     dialog that can only refuse to save is worse than the plaintext config
-    the app has always supported. Both GUI key dialogs go through here so
-    the two surfaces cannot drift apart.
+    the app has always supported. When there is a store and it refuses the
+    key (a locked keyring, a full Credential Manager), nothing is written:
+    a plaintext copy would sit outranked by the old key in the store, and
+    the person would be told it was saved.
     """
     name = _canonical(provider)
     value = (value or "").strip()
     if not name or not value:
         return ""
 
-    if credential_store_name() and set_api_key(name, value):
-        return "credential store"
+    if credential_store_name():
+        return "credential store" if set_api_key(name, value) else ""
 
     try:
         import json

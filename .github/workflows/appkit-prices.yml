@@ -1,0 +1,70 @@
+name: app-kit prices
+
+# IDT's prices come from app-kit's prices.json, at the app-kit commit pinned in
+# requirements.txt. app-kit's own weekly Model prices workflow keeps that table
+# in step with the providers' pricing pages, but a fix there reaches IDT only
+# when the pin moves. Every Monday, after app-kit's check, this compares the
+# pinned prices.json with app-kit's main and keeps one issue up to date:
+# opened when they differ, closed when the pin catches up.
+
+on:
+  schedule:
+    - cron: "0 16 * * 1"   # Mondays, 16:00 UTC (app-kit's check runs at 14:00)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: appkit-prices
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Compare the pinned price table with app-kit's main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: "app-kit's price table has moved on since IDT's pin"
+        run: |
+          set -euo pipefail
+          file=python/theideaplace_appkit/ai/prices.json
+          pin=$(grep -o 'app-kit/archive/[0-9a-f]\{40\}' requirements.txt | head -n 1 | cut -d/ -f3)
+          test -n "$pin"
+          # app-kit is public, so these need no token of its own.
+          curl -fsSL "https://raw.githubusercontent.com/TheIdeaPlace/app-kit/$pin/$file" -o pinned.json
+          curl -fsSL "https://raw.githubusercontent.com/TheIdeaPlace/app-kit/main/$file" -o main.json
+          label=appkit-prices
+          gh label create "$label" --color FBCA04 \
+            --description "IDT's app-kit pin is behind app-kit's prices" 2>/dev/null || true
+          open=$(gh issue list --label "$label" --state open --json number --jq '.[0].number')
+          if cmp -s pinned.json main.json; then
+            if [ -n "$open" ]; then
+              gh issue comment "$open" --body "The pinned app-kit commit ($pin) has the same prices as app-kit's main again."
+              gh issue close "$open" --reason completed
+            fi
+            echo "Prices match app-kit's main."
+            exit 0
+          fi
+          {
+            echo "app-kit's \`prices.json\` on main differs from the copy at IDT's pinned app-kit commit \`$pin\`, so \`idt stats\`, ImageDescriber's cost meter and Test Key are using older prices."
+            echo
+            echo "To fix: move the app-kit commit in \`requirements.txt\`, \`idt/requirements.txt\`, \`imagedescriber/requirements.txt\` and \`chatapp/requirements.txt\` to app-kit's main, and run the tests."
+            echo
+            echo '```diff'
+            diff -u pinned.json main.json | head -n 200 || true
+            echo '```'
+            echo
+            echo "_Checked by the [app-kit prices workflow]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)._"
+          } > body.md
+          if [ -n "$open" ]; then
+            gh issue edit "$open" --body-file body.md
+            echo "Updated issue #$open"
+          else
+            gh issue create --title "$TITLE" --label "$label" --body-file body.md
+          fi

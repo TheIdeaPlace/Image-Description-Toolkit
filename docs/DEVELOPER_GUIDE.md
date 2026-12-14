@@ -218,11 +218,15 @@ Provider-agnostic, wx-free, and the backing for three surfaces: `idt chat`, the 
 
 It's a thin layer over app-kit's `theideaplace_appkit.ai.keys` and `ai.secrets` (TheIdeaPlace/app-kit#51), shared with The Chat Place. app-kit does the environment and the store; IDT passes its config file and legacy files as `extra_sources`, so `key_source()` still says "environment", "credential store", "config file" or "legacy file".
 
-- **The store** is app-kit's `SecretStore("Image Description Toolkit", user_name="idt")`, built by `_store()` (None when the computer has none). Windows: Credential Manager, target `Image Description Toolkit/<name>`. macOS: the Keychain through the Security framework, service `Image Description Toolkit`, account `<name>`. Linux: the Secret Service through `secret-tool`, when it's installed; otherwise there's no store and `store_api_key` falls back to the config file, as before.
-- **Names** are IDT's: `claude`, `openai`, `ollama.com` (app-kit's `STORE_ENTRIES`). These are the names IDT always used, so keys saved by older versions are read where they are, with nothing to migrate or enter again. A key saved now is also readable by an older IDT.
-- **No key on a command line.** IDT used to save Mac keys with `security add-generic-password -w <key>`. app-kit passes the key to the Security framework in memory, and to `secret-tool` on standard input.
-- **Mac Keychain prompt.** A key saved by an older IDT was created by the `security` tool, so the first read by IDT itself may ask to allow access once; "Always Allow" stops it asking.
-- Tests replace `_store` (a `FakeStore`, or `lambda: None`), or point `_CRED_SERVICE` at a scratch name for the real Windows store.
+- **The store** is built by `_store()` (None when the computer has none).
+  - Windows: app-kit's `SecretStore("Image Description Toolkit", user_name="idt")`, Credential Manager target `Image Description Toolkit/<name>`.
+  - macOS: `_MacSecurityToolStore`, the Keychain through the `security` tool, service `Image Description Toolkit`, account `<name>`. Not app-kit's Security-framework store on purpose: a Keychain item trusts the program that created it. IDT's items were made by `/usr/bin/security`, so idt, ImageDescriber and IDT Chat all read them through it with no prompt. Read through the framework, each item would ask each program, once per key, on the UI thread, and items the framework made would ask the other programs and older versions.
+  - Linux: app-kit's `SecretStore`, the Secret Service through `secret-tool`, when it's installed. Otherwise there's no store and `store_api_key` falls back to the config file, as before.
+- **Names** are IDT's: `claude`, `openai`, `ollama.com` (app-kit's `STORE_ENTRIES`). These are the names IDT always used, so keys saved by older versions are read where they are, with nothing to migrate or enter again. On Windows and the Mac, a key saved now is also readable by an older IDT. On Linux an older IDT had no store, so it doesn't see a key saved there now.
+- **No key on a command line.** IDT used to save Mac keys with `security add-generic-password -w <key>`. Now the command goes to `security -i` on standard input; a key with spaces, quotes or backslashes is refused rather than quoted. `secret-tool` also gets the key on standard input.
+- **A store that refuses a key** (a locked keyring) makes `store_api_key` return "", not fall back to the config file, where the old stored key would still outrank it.
+- **Key reads run where they're called**, including on the wx UI thread in the key dialogs. That's quick on Windows and through `security` on a Mac. On Linux, a locked keyring's unlock prompt holds the dialog until it's answered.
+- Tests replace `_store` (a `FakeStore`, or `lambda: None`), fake the `security` tool, or point `_CRED_SERVICE` at a scratch name for the real Windows store and, on macOS CI, the real Keychain.
 
 ### `pricing.py`
 
@@ -235,7 +239,9 @@ What descriptions cost, for `idt stats`, ImageDescriber's cost meter and Test Ke
 - `CostMeter`, `running_cost` — the batch window's running total.
 - `provider_prices(provider)`, `kept_for_old_workspaces()` — the table for one provider, and models priced only so old workspaces can be costed.
 
-**Keeping prices current.** app-kit's weekly Model prices workflow compares `prices.json` with Anthropic's and OpenAI's pricing pages and keeps an issue open in app-kit while they differ. A price fix goes into app-kit, then IDT's pinned app-kit commit (in all four requirements files) moves to it. A model added to IDT's Claude or OpenAI list needs its price in app-kit first: `test_pricing_and_price_check.py` fails until it has one.
+`idt stats` prices every description at today's prices, as it always has, not at the price in force when it was described.
+
+**Keeping prices current.** app-kit's weekly Model prices workflow compares `prices.json` with Anthropic's and OpenAI's pricing pages and keeps an issue open in app-kit while they differ. A price fix goes into app-kit, then IDT's pinned app-kit commit (in all four requirements files) moves to it. IDT's weekly app-kit prices workflow (`.github/workflows/appkit-prices.yml`) compares the pinned `prices.json` with app-kit's main and keeps an issue open in IDT while the pin is behind. A model added to IDT's Claude or OpenAI list needs its price in app-kit first: `test_pricing_and_price_check.py` fails until it has one.
 
 ### `embedder.py`
 
