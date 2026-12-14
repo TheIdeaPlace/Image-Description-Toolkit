@@ -8,7 +8,7 @@ from PyInstaller.utils.hooks import collect_all, collect_data_files
 # Get the project root (parent of imagedescriber/)
 project_root = Path(SPECPATH).parent
 
-# app-kit's package data (apps.json, read by its soundschemes module).
+# app-kit's package data: apps.json (soundschemes) and ai/prices.json (ai.prices).
 appkit_datas = collect_data_files('theideaplace_appkit')
 
 # Collect all wxPython files
@@ -163,6 +163,12 @@ a = Analysis(
         'theideaplace_appkit',
         'theideaplace_appkit.cli_agents',
         'theideaplace_appkit.codex_app_server',
+        # theideaplace_appkit.ai (secrets, keys, prices): bundled ahead of IDT's keys and
+        # pricing moving onto it.
+        'theideaplace_appkit.ai',
+        'theideaplace_appkit.ai.secrets',
+        'theideaplace_appkit.ai.keys',
+        'theideaplace_appkit.ai.prices',
         'ollama',
         'openai',
         'anthropic',

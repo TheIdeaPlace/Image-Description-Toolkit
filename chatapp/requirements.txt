@@ -36,7 +36,7 @@ openai>=3.60.0          # OpenAI API
 anthropic>=2.14.0       # Anthropic Claude API
 # The Claude Code provider's claude lookup, child environment and sign-in check
 # (theideaplace_appkit.cli_agents). Pinned to an app-kit commit; kept in step with ../requirements.txt.
-theideaplace-appkit @ https://github.com/TheIdeaPlace/app-kit/archive/c03963a1163cee6f2eb0a4001d1978e63f177f16.zip#subdirectory=python
+theideaplace-appkit @ https://github.com/TheIdeaPlace/app-kit/archive/36351a1350082812f9dcb3d0a950390538e75e07.zip#subdirectory=python
 
 # ----------------------------------------------------------------------------
 # REQUIRED - Attachments

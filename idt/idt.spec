@@ -15,7 +15,7 @@ PyInstaller is run from the idt/ directory by build_idt.bat.
 from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules
 import sys as _sys
 
-# app-kit's package data (apps.json, read by its soundschemes module).
+# app-kit's package data: apps.json (soundschemes) and ai/prices.json (ai.prices).
 appkit_datas = collect_data_files('theideaplace_appkit')
 
 # BeautifulSoup4 — used by idt_core.downloader
@@ -158,6 +158,12 @@ a = Analysis(
         'theideaplace_appkit',
         'theideaplace_appkit.cli_agents',
         'theideaplace_appkit.codex_app_server',
+        # theideaplace_appkit.ai (secrets, keys, prices): bundled ahead of IDT's keys and
+        # pricing moving onto it.
+        'theideaplace_appkit.ai',
+        'theideaplace_appkit.ai.secrets',
+        'theideaplace_appkit.ai.keys',
+        'theideaplace_appkit.ai.prices',
 
         # ---- HTTP / network ----
         'requests', 'requests.adapters', 'requests.packages',
