@@ -425,9 +425,11 @@ def test_registered_as_local_keyless_and_unable_to_chat():
 
 
 def test_every_other_registered_provider_can_still_chat():
+    """Windows AI and Codex describe only; every other provider still chats."""
     from idt_core.providers import registry
 
-    assert set(registry.list_providers()) - set(registry.chat_providers()) == {"windows-ai"}
+    assert set(registry.list_providers()) - set(registry.chat_providers()) == {
+        "windows-ai", "codex"}
 
 
 def test_the_catalog_lists_the_kinds_with_accessible_recommended():

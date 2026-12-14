@@ -28,6 +28,7 @@ IDT includes three standalone applications that share the same AI provider infra
 | Anthropic Claude | `anthropic` | `claude` | Cloud | Yes | Windows, macOS |
 | OpenAI GPT | `openai` | `openai` | Cloud | Yes | Windows, macOS |
 | Claude Code (your Claude subscription) | `claude-code` | `claude-code` | Cloud | No — sign in to Claude Code | Windows, macOS |
+| Codex (your ChatGPT subscription) | `codex` | `codex` | Cloud | No — sign in to Codex | Windows, macOS; describing only |
 | Apple Intelligence (on-device) | `apple` | `apple` | Local | No | macOS 27+, Apple Silicon |
 | Windows AI (on-device) | `Windows-AI` | `Windows-AI` | Local | No | Windows 11 24H2+, Copilot+ PC |
 | MLX (Apple Silicon) | — | `mlx` | Local | No | ImageDescriber only, macOS Apple Silicon |
@@ -145,7 +146,7 @@ python imagedescriber/imagedescriber_wx.py
 
 ### Setting Up API Keys
 
-Claude (through the API) and OpenAI need an API key. Ollama, Claude Code, Apple Intelligence and Windows AI don't. API keys are never stored in your workspace bundles.
+Claude (through the API) and OpenAI need an API key. Ollama, Claude Code, Codex, Apple Intelligence and Windows AI don't. API keys are never stored in your workspace bundles.
 
 **Getting a key**
 
@@ -314,7 +315,7 @@ idt describe <source> [options]
 
 **Provider and Model Options**
 
-- `--provider NAME`: the AI provider. One of `anthropic`, `apple`, `claude-code`, `ollama`, `openai` or `Windows-AI`; `claude` also means `anthropic`, and case doesn't matter.
+- `--provider NAME`: the AI provider. One of `anthropic`, `apple`, `claude-code`, `codex`, `ollama`, `openai` or `Windows-AI`; `claude` also means `anthropic`, and case doesn't matter.
 - `--model NAME`: the model, for example `claude-haiku-5-5`, `gpt-6-luna` or `minicpm-v4.6`.
 - `--ollama-host URL`: the Ollama server address. Default `http://127.0.0.1:11434`.
 
@@ -661,6 +662,7 @@ The output shows how many images are described, then a row for each provider and
   - "no charge" for models that run on your computer: Ollama, Windows AI, Apple Intelligence and MLX.
   - "Ollama plan" for Ollama cloud models.
   - "your plan" for Claude Code.
+  - "ChatGPT plan" for Codex.
   - "no price" for a model IDT has no price for.
   - "no token data" when none of that model's descriptions recorded token counts.
 - **Some descriptions have no token counts:**
@@ -733,7 +735,7 @@ idt models [--provider NAME] [--ollama-host URL] [--json] [--refresh] [--all]
 
 | Option | Description |
 |---|---|
-| `--provider` | One of `anthropic`, `apple`, `claude-code`, `ollama`, `openai` or `Windows-AI`. Omit it to check them all |
+| `--provider` | One of `anthropic`, `apple`, `claude-code`, `codex`, `ollama`, `openai` or `Windows-AI`. Omit it to check them all |
 | `--ollama-host URL` | Ollama service address. Default `http://127.0.0.1:11434` |
 | `--json` | Machine-readable output |
 | `--refresh` | Ignore the cached list and ask the APIs right now |
@@ -850,7 +852,7 @@ idt config [--set KEY=VALUE]
 
 | Key | Description |
 |---|---|
-| `default_provider` | AI provider: `anthropic` (or `claude`), `apple`, `claude-code`, `ollama`, `openai` or `Windows-AI`. Any other name is refused |
+| `default_provider` | AI provider: `anthropic` (or `claude`), `apple`, `claude-code`, `codex`, `ollama`, `openai` or `Windows-AI`. Any other name is refused |
 | `default_model` | Model name for the provider |
 | `default_prompt_name` | Default prompt style. It must be one `idt prompts` lists; case doesn't matter |
 | `workspace_root` | Root folder for workspaces (default: `~/Documents/idt`) |
@@ -1239,7 +1241,7 @@ If you add new images to the source folder after loading:
 2. The **Processing Options** dialog appears. It has two tabs, **General** and **AI Model**, and opens on the AI Model tab with the focus on **Provider**. Use Ctrl+Tab to move between the tabs, or Alt+G for General and Alt+I for AI Model. Apply (Alt+A) uses the options without closing the dialog.
 
    **AI Model tab**
-   - **Provider** — Ollama, OpenAI and Claude, plus Claude Code, Apple Intelligence, Windows AI and MLX on a computer that can run them. A provider that can't run on this computer isn't listed.
+   - **Provider** — Ollama, OpenAI and Claude, plus Claude Code, Codex, Apple Intelligence, Windows AI and MLX on a computer that can run them. A provider that can't run on this computer isn't listed.
    - **Model name** — Populated from the chosen provider. The box after it describes the selected model.
    - **Prompt style** — Choose a built-in style or one of your own.
    - **Custom prompt** — Optional. Text typed here replaces the prompt style; leave it blank to use the style.
@@ -1276,7 +1278,7 @@ When every picture in the batch is described, the window's title becomes "Batch 
 
 Only the batch's own pictures count. A picture you describe with P, or a follow-up question, while a batch runs isn't added to it. Each picture's cost and the running total are also written to the workspace's run log, in its `logs` folder.
 
-For a model that isn't charged per token, the cost line says why instead: "no charge (runs on your computer)", "covered by your Ollama plan", "covered by your Claude plan" (Claude Code), or "no price known for this model". The costs are estimates; your provider's bill is the real figure.
+For a model that isn't charged per token, the cost line says why instead: "no charge (runs on your computer)", "covered by your Ollama plan", "covered by your Claude plan" (Claude Code), "covered by your ChatGPT plan" (Codex), or "no price known for this model". The costs are estimates; your provider's bill is the real figure.
 
 **Video files in a batch**
 
@@ -1296,6 +1298,7 @@ Each provider lists only the settings it can use:
 | OpenAI | Thinking, effort, temperature, top p, output limit |
 | Claude | Thinking, effort, output limit |
 | Claude Code | Thinking, effort, output limit |
+| Codex | Thinking, effort |
 | Apple Intelligence (Mac only) | Temperature, output limit |
 | MLX (Mac only) | Output limit |
 
@@ -1437,6 +1440,7 @@ Because of these, typing one of these letters in the image list doesn't jump to 
 > | `ollama` | `ollama` | Same name in both |
 > | `openai` | `openai` | Same name in both |
 > | `claude-code` | `claude-code` | Same name in both; shown as "Claude Code" in pickers |
+> | `codex` | `codex` | Same name in both; shown as "Codex" in pickers |
 > | `apple` | `apple` | Same name in both; shown as "Apple Intelligence" in pickers |
 > | `Windows-AI` | `Windows-AI` | Same name in both, in any case (`windows-ai` works too); shown as "Windows AI" in pickers |
 > | — | `mlx` | GUI only; Apple Silicon local models |
@@ -1609,6 +1613,58 @@ idt chat --provider claude-code --model sonnet
 ```
 
 **Limits compared with the Claude API provider:** no PDF attachments in chat yet, no web search in chat, and `--temperature` is ignored. This is for your own use of your own subscription; it runs as whoever is signed in to Claude Code on the computer.
+
+---
+
+### Codex — Your ChatGPT Subscription (Windows and macOS)
+
+If you pay for ChatGPT Plus, Pro or a business plan, IDT can describe pictures with OpenAI's models through that subscription instead of an API key. Requests go through the Codex CLI, so they count against your plan's Codex usage limits and never charge an API account. It works in `idt describe` and in ImageDescriber. It describes pictures only: it isn't offered for chat in `idt chat`, IDT Chat or ImageDescriber's chat window.
+
+**CLI and GUI provider name:** `codex` (shown as **Codex** in pickers)
+
+**Setup**
+
+1. Install the Codex CLI. With Node.js installed:
+
+   ```bash
+   npm install -g @openai/codex
+   ```
+
+   Other ways to install it are at [developers.openai.com/codex](https://developers.openai.com/codex).
+2. Sign in with your ChatGPT account, not an API key:
+
+   ```bash
+   codex login
+   ```
+
+3. Check it: `idt models --provider codex` lists the models when you are signed in, and says what is wrong when you are not.
+
+IDT refuses to use Codex when it is signed in with an API key, because that would bill an API account instead of your subscription. It checks before every picture. Codex only appears in ImageDescriber's pickers when the Codex CLI is installed.
+
+**Models**
+
+The list comes from Codex itself, so new models appear without an IDT update; only models that can see pictures are listed. `idt models --provider codex` shows them and names Codex's default, which is used when you don't choose one. In ImageDescriber, **Refresh AI Models** on the Process menu updates the list.
+
+**Settings**
+
+In Configure, Codex has two settings: **Thinking** (Off asks for low effort) and **Effort** (low, medium or high). Codex takes no output limit and no temperature.
+
+**Good to know**
+
+- Each picture is sent on its own, with a short instruction in place of Codex's usual coding instructions. Codex still adds its own tool definitions, so each picture costs roughly 13,000 input tokens of your plan's allowance, much of it cached, plus the picture and the description.
+- The description arrives all at once, not word by word.
+- Your own Codex settings file isn't used for these requests, and OpenAI or Codex API keys set in your environment aren't passed to Codex.
+
+**CLI examples**
+
+```bash
+idt describe ~/Photos --provider codex
+idt describe ~/Photos --provider codex --model gpt-6-luna --no-think
+```
+
+`--no-think` asks for low effort. `--temperature` and `--max-tokens` are ignored, and the run log says so.
+
+This is for your own use of your own subscription; it runs as whoever is signed in to Codex on the computer.
 
 ---
 

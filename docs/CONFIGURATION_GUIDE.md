@@ -136,7 +136,7 @@ The Generation tab replaced the old temperature, max tokens, top k, top p and re
 
 The keys `idt config --set` accepts:
 
-- `default_provider`: `anthropic` (or `claude`), `apple`, `claude-code`, `ollama`, `openai` or `Windows-AI`. Any other name is refused.
+- `default_provider`: `anthropic` (or `claude`), `apple`, `claude-code`, `codex`, `ollama`, `openai` or `Windows-AI`. Any other name is refused.
 - `default_model`: the model to use when you don't give `--model`.
 - `default_prompt_name`: the default prompt style for a new workspace. It must be one `idt prompts` lists; case doesn't matter.
 - `workspace_root`: where new workspaces are created. The default is `Documents\idt` in your user folder.

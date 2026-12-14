@@ -5,7 +5,7 @@
 > - `idt version` exists. It prints the version, the Python version and, for a built copy, the program's path. `idt --version` prints the version alone. `idt update` checks GitHub for a newer release.
 > - `idt/idt_cli.py` and the old `scripts/workflow.py` engine are gone from the repository. `scripts/` holds only the three default settings files.
 > - The CLI has 17 commands: `describe`, `download`, `video`, `status`, `show`, `embed`, `export`, `combine`, `models`, `chat`, `watch`, `prompts`, `stats`, `config`, `guideme`, `version` and `update`.
-> - `--provider` takes six providers: `anthropic`, `apple`, `claude-code`, `ollama`, `openai` and `Windows-AI`.
+> - `--provider` takes seven providers: `anthropic`, `apple`, `claude-code`, `codex`, `ollama`, `openai` and `Windows-AI`.
 > - Resuming works by passing the workspace: `idt describe 09.idtw`.
 > - API keys are no longer environment-only. IDT also reads the key saved in ImageDescriber's Configure (Windows Credential Manager or the macOS Keychain), the `api_keys` section of `image_describer_config.json`, and the legacy `claude.txt` / `openai.txt` files. See `idt_core/keys.py`.
 > - Workspaces reference originals in place by default; `--copy-originals` copies them in.

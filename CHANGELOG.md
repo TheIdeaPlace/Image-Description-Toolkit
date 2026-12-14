@@ -1,5 +1,15 @@
 ## [Unreleased] - 4.9.3
 
+### ✨ New Features
+
+**Codex: OpenAI's models on your ChatGPT subscription**
+- A new provider, Codex, describes pictures with OpenAI's models through the Codex CLI, using your ChatGPT plan instead of an API key. Install the Codex CLI, run `codex login` and sign in with your ChatGPT account.
+- On the command line: `idt describe <folder> --provider codex`. Add `--model` to choose a model; without it, Codex's default is used. `idt models --provider codex` says whether Codex is ready and lists its models.
+- In ImageDescriber, Codex is in the provider list when the Codex CLI is installed. Refresh AI Models updates its model list. Configure has Codex's thinking and effort settings.
+- The model list comes from Codex itself, so new models appear without an IDT update. Only models that take pictures are listed.
+- Billing stays on the subscription. IDT checks before every picture that Codex is signed in with ChatGPT, and refuses an API-key sign-in. OpenAI and Codex API keys in the environment are not passed to Codex. Your Codex settings file is not used, so a different model provider set there can't take over. A run that turns out to be using the OpenAI API is stopped at once, and `idt describe` stops the whole run.
+- Codex describes only; it isn't offered for chat. Its answer arrives whole, not word by word.
+
 ### 🐛 Bug Fixes
 
 **Claude Code: a sturdier lookup and a cleaner environment**

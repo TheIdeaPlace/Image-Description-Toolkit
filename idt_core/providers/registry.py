@@ -236,6 +236,27 @@ _REGISTRY: Dict[str, ProviderCapabilities] = {
         max_image_bytes=5 * 1024 * 1024,
         fits_images=True,
     ),
+    "codex": ProviderCapabilities(
+        provider="codex",
+        display_name="Codex",
+        # `codex exec --json` hands back the answer whole, in one agent_message
+        # event; there are no text deltas (measured with Codex 0.172).
+        streaming=False,
+        # The instructions file replaces Codex's own instructions.
+        system_prompt=True,
+        # Runs on the user's ChatGPT subscription through the `codex` CLI;
+        # signing in there replaces an API key.
+        requires_api_key=False,
+        is_local=False,
+        # Pictures go to `codex exec --image`. Pictures over 5 MB are scaled
+        # down first, as for Claude.
+        attachment_mime_types=_IMAGE_MIMES,
+        fits_images=True,
+        # Describes pictures only for now: no chat (no deltas to stream, and
+        # `--image` puts every picture ahead of the prompt, so a transcript's
+        # pictures would lose their place).
+        chat=False,
+    ),
     "apple": ProviderCapabilities(
         provider="apple",
         display_name="Apple Intelligence",
@@ -282,6 +303,8 @@ _ALIASES: Dict[str, str] = {
     "claude code": "claude-code",
     "claude_code": "claude-code",
     "claudecode": "claude-code",
+    "codex cli": "codex",
+    "openai codex": "codex",
     "ollama_cloud": "ollama cloud",
     "ollamacloud": "ollama cloud",
     "open ai": "openai",
@@ -342,7 +365,8 @@ def list_providers() -> List[str]:
 #: Providers `idt describe` can run, by canonical name. The rest (MLX, Ollama Cloud) run
 #: only in ImageDescriber. The command line's own keys are in cli/main.py's
 #: _PROVIDER_CHOICES, where Claude is "anthropic".
-COMMAND_LINE_PROVIDERS = ("apple", "claude", "claude-code", "ollama", "openai", "windows-ai")
+COMMAND_LINE_PROVIDERS = ("apple", "claude", "claude-code", "codex", "ollama", "openai",
+                          "windows-ai")
 
 
 def runs_on_command_line(provider_name: str) -> bool:

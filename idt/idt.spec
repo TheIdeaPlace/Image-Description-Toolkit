@@ -80,6 +80,7 @@ a = Analysis(
         'idt_core.providers.apple',
         'idt_core.providers.claude',
         'idt_core.providers.claude_code',
+        'idt_core.providers.codex',
         'idt_core.providers.windows_ai',
         'idt_core.providers.ollama',
         'idt_core.providers.openai_provider',
@@ -154,9 +155,11 @@ a = Analysis(
         'ollama',
 
         # ---- app-kit (TheIdeaPlace/app-kit): the Claude Code provider's claude
-        #      lookup, child environment, sign-in check and process tree ----
+        #      lookup, child environment, sign-in check and process tree; the Codex
+        #      provider's codex lookup and model list (codex app-server) ----
         'theideaplace_appkit',
         'theideaplace_appkit.cli_agents',
+        'theideaplace_appkit.codex_app_server',
 
         # ---- HTTP / network ----
         'requests', 'requests.adapters', 'requests.packages',

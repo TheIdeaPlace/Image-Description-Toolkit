@@ -171,6 +171,9 @@ jobs:
         # "unavailable" is expected; a missing module is a traceback and a non-zero exit.
         ./idt/dist/idt models --provider claude-code --json | tee claude-code-models.json
         python3 -c "import json,sys; s=json.load(open('claude-code-models.json'))['claude-code']['status']; sys.exit(s not in ('ok','unavailable'))"
+        # The Codex provider imports app-kit's cli_agents and codex_app_server the same way.
+        ./idt/dist/idt models --provider codex --json | tee codex-models.json
+        python3 -c "import json,sys; s=json.load(open('codex-models.json'))['codex']['status']; sys.exit(s not in ('ok','unavailable'))"
 
     - name: Verify ImageDescriber.app bundle
       run: |

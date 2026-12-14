@@ -66,6 +66,7 @@ _COST_NOTE_WORDS = {
     "no charge": "no charge (runs on your computer)",
     "Ollama plan": "covered by your Ollama plan",
     "your plan": "covered by your Claude plan",
+    "ChatGPT plan": "covered by your ChatGPT plan",
     "no price": "no price known for this model",
 }
 

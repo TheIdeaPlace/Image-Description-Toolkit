@@ -148,8 +148,11 @@ def model_info(provider: str, model_id: str):
     return catalog.model_entry(provider, model_id)
 
 
-def refresh_models_from_apis(providers=("claude", "openai")) -> dict:
+def refresh_models_from_apis(providers=("claude", "openai", "codex")) -> dict:
     """Refresh the cached model lists. **Blocking -- worker threads only.**
+
+    Codex's list comes from ``codex app-server`` rather than an API; the catalog
+    skips it when Codex isn't installed.
 
     Returns ``{provider: count}`` for providers that actually refreshed, so a
     caller can report what changed. Providers with no key, a fresh cache, or an
@@ -2036,6 +2039,80 @@ class ClaudeCodeProvider(AIProvider):
         return result.text
 
 
+class CodexProvider(AIProvider):
+    """OpenAI's models through the ``codex`` CLI, billed to the user's ChatGPT subscription.
+
+    A thin adapter over ``idt_core.providers.codex``, which owns the CLI
+    invocation, the sign-in check and the environment scrubbing that keeps
+    requests off any API account. Needs no API key: signing in to Codex
+    (``codex login``) is the setup step.
+    """
+
+    def __init__(self):
+        self.last_usage = None
+
+    def get_provider_name(self) -> str:
+        return "Codex"
+
+    def is_available(self) -> bool:
+        """True when the CLI is installed. Sign-in is checked at first use,
+        where a clear error can be shown, not on every picker refresh."""
+        try:
+            from idt_core.providers.codex import is_available
+            return is_available()
+        except Exception:                                   # noqa: BLE001
+            return False
+
+    def get_available_models(self) -> List[str]:
+        """From the model catalog's cache (filled from ``codex app-server`` on a
+        worker thread), so this never starts a process on the UI thread."""
+        if not self.is_available():
+            return []
+        return [entry.id for entry in list_models("codex")]
+
+    # One retry, not the usual three: each attempt can take the full 300 s
+    # CLI timeout, and Codex already retries transient errors itself.
+    @retry_on_api_error(max_retries=1, base_delay=2.0, max_delay=30.0)
+    def describe_image(self, image_path: str, prompt: str, model: str) -> str:
+        from idt_core.converter import load_for_api
+        from idt_core.generation import user_options
+        from idt_core.providers.codex import (
+            CodexError, CodexModelError, CodexProvider as _CoreProvider, CodexSignInError,
+        )
+
+        try:
+            core = _CoreProvider(model=model or "", options=user_options("codex"))
+            image_bytes, mime_type = load_for_api(Path(image_path))
+            result = core.describe(image_bytes, mime_type, prompt)
+        except (CodexSignInError, CodexModelError) as exc:
+            # Signed out, an API key instead of ChatGPT, or a model Codex doesn't
+            # offer on ChatGPT. UNAVAILABLE, not AUTH: the AUTH text is "check API
+            # key", wrong for a subscription sign-in. Both kinds stop a batch.
+            raise_provider_error(provider="Codex", kind=ErrorKind.UNAVAILABLE,
+                                 message=str(exc))
+        except CodexError as exc:
+            message = str(exc)
+            lowered = message.lower()
+            if "did not finish within" in lowered:
+                kind = ErrorKind.TIMEOUT
+            elif "not installed" in lowered or "codex login" in lowered:
+                # Setup problems (missing, signed out): retrying cannot help.
+                kind = ErrorKind.UNAVAILABLE
+            else:
+                # Includes a used-up plan allowance, which resets in hours --
+                # retrying within seconds would only repeat the failure.
+                kind = ErrorKind.UNKNOWN
+            raise_provider_error(provider="Codex", kind=kind, message=message)
+
+        self.last_usage = {
+            'prompt_tokens': result.input_tokens or 0,
+            'completion_tokens': result.output_tokens or 0,
+            'total_tokens': (result.input_tokens or 0) + (result.output_tokens or 0),
+            'model': result.model or model,
+        }
+        return result.text
+
+
 class AppleProvider(AIProvider):
     """Apple Intelligence — on-device descriptions through the macOS 27 ``fm`` CLI.
 
@@ -2249,6 +2326,7 @@ _ollama_cloud_provider = OllamaCloudProvider()
 _openai_provider = OpenAIProvider()
 _claude_provider = ClaudeProvider()
 _claude_code_provider = ClaudeCodeProvider()
+_codex_provider = CodexProvider()
 _apple_provider = AppleProvider()
 _windows_ai_provider = WindowsAIProvider()
 _mlx_provider = MLXProvider()
@@ -2273,6 +2351,9 @@ def get_available_providers() -> Dict[str, AIProvider]:
     if _claude_code_provider.is_available():
         providers['claude-code'] = _claude_code_provider
 
+    if _codex_provider.is_available():
+        providers['codex'] = _codex_provider
+
     if _apple_provider.is_available():
         providers['apple'] = _apple_provider
 
@@ -2293,6 +2374,7 @@ _PICKER_PROVIDERS = (
     ("openai", "OpenAI"),
     ("claude", "Claude"),
     ("claude-code", "Claude Code"),
+    ("codex", "Codex"),
     ("apple", "Apple Intelligence"),
     ("windows-ai", "Windows AI"),
     ("mlx", "MLX"),
@@ -2303,7 +2385,7 @@ _PICKER_PROVIDERS = (
 #: Intelligence needs macOS 27 on Apple Silicon; Windows AI needs Windows 11
 #: 24H2 and its helper. All are settled outside this app -- unlike a missing
 #: API key, nothing in a dialog can fix them.
-_GATED_PROVIDERS = ("mlx", "claude-code", "apple", "windows-ai")
+_GATED_PROVIDERS = ("mlx", "claude-code", "codex", "apple", "windows-ai")
 
 
 def provider_key(value: str) -> str:
@@ -2341,7 +2423,8 @@ def provider_uses_prompt(provider: str) -> bool:
     return uses_prompt(provider_key(provider))
 
 
-def provider_picker_choices(title_case: bool = True, needs_prompt: bool = False) -> List[tuple]:
+def provider_picker_choices(title_case: bool = True, needs_prompt: bool = False,
+                            needs_chat: bool = False) -> List[tuple]:
     """``[(key, label), ...]`` for a provider picker, minus what cannot run here.
 
     Every ImageDescriber provider dropdown goes through this. They used to
@@ -2363,7 +2446,13 @@ def provider_picker_choices(title_case: bool = True, needs_prompt: bool = False)
     ``needs_prompt`` is for pickers whose whole job is a prompt -- chat, a
     follow-up question, testing a prompt: it leaves out providers that take
     none (Windows AI), which would answer with a description of the picture.
+
+    ``needs_chat`` is for the chat window, which holds a conversation through
+    the chat engine: it leaves out providers that only describe (Windows AI,
+    Codex).
     """
+    from idt_core.providers.registry import can_chat
+
     try:
         available = set(get_available_providers())
     except Exception:                                       # noqa: BLE001
@@ -2383,6 +2472,8 @@ def provider_picker_choices(title_case: bool = True, needs_prompt: bool = False)
             continue
         if needs_prompt and not provider_uses_prompt(key):
             continue
+        if needs_chat and not can_chat(provider_key(key)):
+            continue
         out.append((key, label if title_case else key))
     return out
 
@@ -2395,6 +2486,7 @@ def get_all_providers() -> Dict[str, AIProvider]:
         'openai': _openai_provider,
         'claude': _claude_provider,
         'claude-code': _claude_code_provider,
+        'codex': _codex_provider,
         'apple': _apple_provider,
         'windows-ai': _windows_ai_provider,
         'mlx': _mlx_provider,

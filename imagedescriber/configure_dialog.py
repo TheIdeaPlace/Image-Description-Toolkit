@@ -158,6 +158,7 @@ _GENERATION_PROVIDERS = (
                           "max_output_tokens")),
     ("claude", "Claude", ("thinking", "effort", "max_output_tokens")),
     ("claude-code", "Claude Code", ("thinking", "effort", "max_output_tokens")),
+    ("codex", "Codex", ("thinking", "effort")),
     ("apple", "Apple Intelligence", ("temperature", "max_output_tokens")),
     ("mlx", "MLX", ("max_output_tokens",)),
 )
@@ -177,11 +178,12 @@ def _generation_entry(provider: str, label: str, setting: str) -> Dict[str, Any]
                              "most of the time per image. Some models keep thinking "
                              "anyway (every qwen3-vl thinking tag does); for those, "
                              "choose the model's '-instruct' tag instead."))
-        elif provider == "claude-code":
+        elif provider in ("claude-code", "codex"):
+            who = "Claude" if provider == "claude-code" else "Codex"
             entry.update(
                 type="choice_or_auto", choices=["", "off"],
                 choice_labels={"": AUTOMATIC_LABEL, "off": "Off (low effort)"},
-                description=("Claude decides when to think. Off asks for low effort, "
+                description=(f"{who} decides when to think. Off asks for low effort, "
                              "the closest it allows. For more thinking, raise the effort."))
         else:
             entry.update(
@@ -298,10 +300,12 @@ def default_provider_choices(system: Optional[str] = None):
     platform's one just failed later.
     """
     system = system or platform.system()
-    choices = ["ollama", "openai", "claude", "claude-code"]
+    choices = ["ollama", "openai", "claude", "claude-code", "codex"]
     description = ("Default AI provider to use when processing images. Ollama runs locally, "
-                   "OpenAI and Claude require API keys, and Claude Code uses your Claude "
-                   "subscription through the Claude Code app (sign in with 'claude auth login').")
+                   "OpenAI and Claude require API keys, Claude Code uses your Claude "
+                   "subscription through the Claude Code app (sign in with 'claude auth login'), "
+                   "and Codex uses your ChatGPT subscription through the Codex CLI (sign in "
+                   "with 'codex login').")
     if system == "Darwin":
         choices.append("apple")
         description += (" Apple Intelligence runs on this Mac (macOS 27; accept the terms "
