@@ -540,7 +540,10 @@ def run_claude(
         if not finished or timed_out.is_set():
             tree.kill()
             # Ends the child even if the tree couldn't (no job on Windows and a
-            # failed taskkill); harmless when it has already gone.
+            # failed taskkill); harmless when it has already gone. Keep it
+            # after tree.kill(): outside Windows Popen.kill() polls first, so
+            # it reaps an exited child, and tree.close() below then skips the
+            # process group. tree.kill() has already signalled the group.
             try:
                 proc.kill()
             except OSError:

@@ -29,14 +29,6 @@ REM app-kit (theideaplace_appkit.cli_agents), pinned in requirements.txt. PyInst
 REM logs a missing hidden import, so a build without it "succeeds" and the app loses
 REM Claude Code (and, before it moved, the Claude API's image fitting). Check it here.
 python -c "import theideaplace_appkit.cli_agents" 2>nul
-if not errorlevel 1 goto :have_appkit
-echo app-kit not found. Installing dependencies...
-pip install -r requirements.txt
-if errorlevel 1 (
-    echo ERROR: Failed to install dependencies.
-    exit /b 1
-)
-python -c "import theideaplace_appkit.cli_agents" 2>nul
 if errorlevel 1 (
     echo ERROR: theideaplace_appkit.cli_agents still can't be imported.
     echo An older app-kit may be installed. Run: pip install --force-reinstall -r requirements.txt
