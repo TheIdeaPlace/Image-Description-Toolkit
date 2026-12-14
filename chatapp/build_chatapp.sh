@@ -45,6 +45,19 @@ python -c "import sys; sys.path.insert(0, '..'); import idt_core.chat" 2>/dev/nu
 }
 echo "Chat engine found."
 
+# app-kit (theideaplace_appkit.cli_agents), pinned in requirements.txt. PyInstaller only
+# logs a missing hidden import, so a build without it "succeeds" and the app loses
+# Claude Code. Install it if it's missing, and stop if it still can't be imported.
+if ! python -c "import theideaplace_appkit.cli_agents" 2>/dev/null; then
+    echo "app-kit not found. Installing dependencies..."
+    pip install -r ../requirements.txt
+    python -c "import theideaplace_appkit.cli_agents" 2>/dev/null || {
+        echo "ERROR: theideaplace_appkit.cli_agents still can't be imported."
+        echo "An older app-kit may be installed. Run: pip install --force-reinstall -r ../requirements.txt"
+        exit 1
+    }
+fi
+
 # Run PyInstaller
 pyinstaller chatapp.spec --clean --noconfirm
 

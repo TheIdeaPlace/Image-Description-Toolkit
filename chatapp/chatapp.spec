@@ -20,7 +20,10 @@ import re
 import sys as _sys
 from pathlib import Path as _Path
 
-from PyInstaller.utils.hooks import collect_all
+from PyInstaller.utils.hooks import collect_all, collect_data_files
+
+# app-kit's package data: apps.json (soundschemes) and ai/prices.json (ai.prices).
+appkit_datas = collect_data_files('theideaplace_appkit')
 
 a = Analysis(
     ['chat_app_wx.py'],
@@ -34,7 +37,7 @@ a = Analysis(
         # shared/speech_engine.py.
         ('../shared/speech/*', 'shared/speech'),
         ('../VERSION', '.'),
-    ],
+    ] + appkit_datas,
     hiddenimports=[
         # ---- jaraco (pkg_resources' runtime hook needs it, setuptools >= 75;
         #      idt.spec and imagedescriber_wx.spec list the same) ----
@@ -125,6 +128,11 @@ a = Analysis(
         'openai.types',
         'openai.resources',
         'ollama',
+
+        # ---- app-kit (TheIdeaPlace/app-kit): the Claude Code provider's claude
+        #      lookup, child environment, sign-in check and process tree ----
+        'theideaplace_appkit',
+        'theideaplace_appkit.cli_agents',
 
         # ---- HTTP ----
         'requests', 'urllib3', 'charset_normalizer', 'certifi', 'idna',

@@ -2402,11 +2402,12 @@ def _claude_code_model_results() -> dict:
     """``idt models`` entry for Claude Code: its models, and whether it can run."""
     from idt_core.providers.claude_code import (
         CLAUDE_CODE_MODELS, ClaudeCodeError, check_subscription, is_available,
+        missing_message,
     )
 
     if not is_available():
-        return {"status": "unavailable", "models": [],
-                "error": "Claude Code is not installed (https://claude.com/claude-code)"}
+        # Names the fix: not installed, or an older npm install IDT can't run.
+        return {"status": "unavailable", "models": [], "error": missing_message()}
     try:
         check_subscription(force=True)
     except ClaudeCodeError as exc:

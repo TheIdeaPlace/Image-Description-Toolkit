@@ -339,7 +339,7 @@ def test_claude_code_chat_thinking_off_is_low_effort(monkeypatch):
         seen.update(kw)
         yield ("result", {"result": "hi", "is_error": False, "usage": {}})
 
-    monkeypatch.setattr(cc_chat, "find_claude", lambda: "claude")
+    monkeypatch.setattr(cc_chat, "require_claude", lambda: "claude")
     monkeypatch.setattr(cc_chat, "check_subscription", lambda c: None)
     monkeypatch.setattr(cc_chat, "run_claude", fake_run)
     monkeypatch.setattr(cc_chat, "format_for_claude_code",

@@ -1416,7 +1416,7 @@ class ClaudeProvider(AIProvider):
             # (Kelly's 4.9.0 test run, 11/18/2026).
             with open(image_path, 'rb') as image_file:
                 raw = image_file.read()
-            from idt_core.providers.claude_code import fit_image as _claude_fit
+            from idt_core.providers.claude import fit_image as _claude_fit
             raw, media_type = _claude_fit(raw, media_type)
             image_data = base64.b64encode(raw).decode('utf-8')
             
@@ -2017,8 +2017,9 @@ class ClaudeCodeProvider(AIProvider):
             if "did not finish within" in lowered:
                 kind = ErrorKind.TIMEOUT
             elif "not signed in" in lowered or "not installed" in lowered \
-                    or "claude auth login" in lowered:
-                # Setup problems: no request was made, and retrying cannot help.
+                    or "claude auth login" in lowered or "claude update" in lowered:
+                # Setup problems (signed out, missing, an older npm install, a
+                # version too old to report its sign-in): retrying cannot help.
                 kind = ErrorKind.UNAVAILABLE
             else:
                 # Includes a used-up plan allowance, which resets in hours --

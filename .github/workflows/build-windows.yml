@@ -70,6 +70,18 @@ jobs:
         ./builditall_wx.bat
       shell: cmd
 
+    # The Claude Code provider imports app-kit (theideaplace_appkit) at module level, so
+    # this proves the frozen exe bundles it. No claude on the runner: "unavailable" is
+    # the expected answer; a missing module is a traceback and a non-zero exit.
+    - name: Smoke-test the frozen CLI's Claude Code provider
+      shell: pwsh
+      run: |
+        $out = & idt\dist\idt\idt.exe models --provider claude-code --json
+        if ($LASTEXITCODE -ne 0) { Write-Host $out; exit 1 }
+        Write-Host $out
+        $status = ($out | Out-String | ConvertFrom-Json).'claude-code'.status
+        if ($status -notin @('ok', 'unavailable')) { Write-Host "Unexpected status: $status"; exit 1 }
+
     # Windows AI's helper (windows_ai_helper/), packed as an .msix per architecture for
     # the installer. Windows only lets a package signed by a publisher it trusts be
     # installed, and the package's Publisher must equal the signing certificate's subject

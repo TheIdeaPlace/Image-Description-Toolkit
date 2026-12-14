@@ -12,8 +12,11 @@ Directory structure (relative to idt/ where this spec lives):
 PyInstaller is run from the idt/ directory by build_idt.bat.
 """
 
-from PyInstaller.utils.hooks import collect_all, collect_submodules
+from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules
 import sys as _sys
+
+# app-kit's package data: apps.json (soundschemes) and ai/prices.json (ai.prices).
+appkit_datas = collect_data_files('theideaplace_appkit')
 
 # BeautifulSoup4 — used by idt_core.downloader
 bs4_datas, bs4_binaries, bs4_hiddenimports = collect_all('bs4')
@@ -48,7 +51,7 @@ a = Analysis(
         ('../scripts/workflow_config.json', 'scripts'),
         # Version
         ('../VERSION', '.'),
-    ] + bs4_datas + cv2_datas + mlx_vlm_datas + mlx_datas,
+    ] + bs4_datas + cv2_datas + mlx_vlm_datas + mlx_datas + appkit_datas,
     hiddenimports=[
         # ---- New CLI ----
         'cli',
@@ -149,6 +152,11 @@ a = Analysis(
         'openai.types',
         'openai.resources',
         'ollama',
+
+        # ---- app-kit (TheIdeaPlace/app-kit): the Claude Code provider's claude
+        #      lookup, child environment, sign-in check and process tree ----
+        'theideaplace_appkit',
+        'theideaplace_appkit.cli_agents',
 
         # ---- HTTP / network ----
         'requests', 'requests.adapters', 'requests.packages',

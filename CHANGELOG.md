@@ -1,3 +1,14 @@
+## [Unreleased] - 4.9.3
+
+### 🐛 Bug Fixes
+
+**Claude Code: a sturdier lookup and a cleaner environment**
+- The Claude Code provider now finds `claude` and checks its sign-in through app-kit's shared `cli_agents` module, as The Chat Place does.
+- The `claude` lookup skips `.cmd` shims and finds Homebrew installs when IDT is started from the Finder.
+- An older npm install of Claude Code no longer works: a `claude.cmd` with no native program behind it on Windows, or a Node-script `claude` on a Mac or Linux. Install the native version instead. On Windows, in PowerShell: `irm https://claude.ai/install.ps1 | iex`. On a Mac or Linux: `curl -fsSL https://claude.ai/install.sh | bash`. Then run `claude auth login`. `idt models` and `idt describe` say when this is the problem.
+- The environment strip now also covers Bedrock, Vertex and Foundry settings, and variables a host Claude Code session injects.
+- A run that Claude Code reports is about to use an API key, or a `CLAUDE_CODE_OAUTH_TOKEN`, rather than a claude.ai sign-in, stops as soon as Claude Code reports it. Claude Code reports this only after it has the request, so that one request may already have gone. `idt describe` then stops the whole run, rather than trying each remaining image.
+
 ## [4.9.2] - 2026-12-14
 
 ### 🐛 Bug Fixes

@@ -137,8 +137,13 @@ class TestCLIEntryPoints:
             f"No INFO: lines should appear in stderr for 'version', got: {stderr!r}"
 
 
+@pytest.mark.gui
 class TestGUIEntryPoints:
-    """Test that GUI apps launch without crashing."""
+    """Test that GUI apps launch without crashing.
+
+    Marked gui by hand: it starts ImageDescriber as a separate process, so it never
+    imports wx itself and conftest's source scan can't see that it opens a window.
+    """
 
     @staticmethod
     def _skip_gui_in_ci() -> bool:

@@ -26,7 +26,7 @@ def encode_attachment_claude(att: Attachment) -> dict:
         }
     # Fitted to Claude's limits as descriptions are: a phone photo over 5 MB,
     # or a panorama over 8,000 pixels on a side, was refused (11/18/2026).
-    from ..providers.claude_code import fit_image
+    from ..providers.claude import fit_image
 
     raw, media_type = fit_image(raw, att.media_type)
     return {
