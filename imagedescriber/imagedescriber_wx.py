@@ -7220,7 +7220,10 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
             # API-key advice below is wrong for a subscription login. Apple
             # Intelligence needs neither a key nor a login, so it is separate
             # again.
-            for prov in ["claude code", "apple intelligence", "openai", "claude", "ollama"]:
+            # "codex" before "openai": Codex errors can name OpenAI, and its
+            # fix is a ChatGPT sign-in, not an API key.
+            for prov in ["claude code", "codex", "apple intelligence", "openai", "claude",
+                         "ollama"]:
                 if prov in error_msg.lower():
                     provider_name = prov
                     break
@@ -7231,6 +7234,13 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
                            "• Your plan's usage limit has been reached\n\n" \
                            "To fix: run 'claude auth login' in a terminal and sign in " \
                            "with your Claude account"
+            elif provider_name == "codex":
+                error_msg += "\n\nPossible reasons:\n" \
+                           "• Codex is not installed, not signed in, or signed in " \
+                           "with an API key\n" \
+                           "• Your plan's usage limit has been reached\n\n" \
+                           "To fix: run 'codex login' in a terminal and sign in " \
+                           "with your ChatGPT account"
             elif provider_name == "apple intelligence":
                 error_msg += "\n\nPossible reasons:\n" \
                            "• This Mac is not running macOS 27 on Apple Silicon\n" \
@@ -9571,7 +9581,7 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
             api_counts = {}
             try:
                 from idt_core.providers import catalog
-                for provider in ("claude", "openai"):
+                for provider in ("claude", "openai", "codex"):
                     catalog.invalidate(provider)
                     entries = catalog.refresh_models(provider, force=True)
                     if entries is not None:
@@ -10928,7 +10938,7 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
                 "Features:\n"
                 "• Document-based workspace for project management\n"
                 "• Individual and batch image processing\n"
-                "• AI providers: Ollama, OpenAI, Claude, Claude Code, Apple Intelligence "
+                "• AI providers: Ollama, OpenAI, Claude, Claude Code, Codex, Apple Intelligence "
                 "(Mac), Windows AI (Windows), and MLX (Mac)\n"
                 "• Video frame extraction with nested display\n"
                 "• HEIC image conversion support\n"

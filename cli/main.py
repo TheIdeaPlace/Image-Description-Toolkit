@@ -172,6 +172,15 @@ def _make_provider(provider: str, model: Optional[str], ollama_host: str,
             print(f"Error: {exc}", file=sys.stderr)
             sys.exit(1)
 
+    if provider == "codex":
+        from idt_core.providers.codex import CodexProvider
+        try:
+            return CodexProvider(model=model or "", options=options)
+        except RuntimeError as exc:
+            # Missing, signed out, or signed in with an API key: each names its fix.
+            print(f"Error: {exc}", file=sys.stderr)
+            sys.exit(1)
+
     if provider == "windows-ai":
         from idt_core.providers.windows_ai import DEFAULT_MODEL, WindowsAIProvider, prepare
         try:
@@ -276,7 +285,8 @@ def _match_prompt_name(name: Optional[str], known: dict) -> Optional[str]:
     return next((k for k in known if k.lower() == lowered), None)
 
 
-_PROVIDER_CHOICES = ("anthropic", "apple", "claude-code", "ollama", "openai", "windows-ai")
+_PROVIDER_CHOICES = ("anthropic", "apple", "claude-code", "codex", "ollama", "openai",
+                     "windows-ai")
 
 
 def _provider_choices_shown() -> list:
@@ -425,6 +435,11 @@ def _choose_provider_and_model(args, ws, user_cfg) -> tuple:
 
 def _provider_default_model(provider: str) -> Optional[str]:
     """A provider's own default model (what it uses when given none)."""
+    if provider == "codex":
+        # No fixed default: the one Codex's model list marks (cached, else asked).
+        from idt_core.providers.codex import default_model
+
+        return default_model() or None
     modules = {"anthropic": "claude", "openai": "openai_provider", "ollama": "ollama",
                "claude-code": "claude_code", "apple": "apple", "windows-ai": "windows_ai"}
     name = modules.get(provider)
@@ -444,6 +459,7 @@ def _provider_args(p: argparse.ArgumentParser) -> None:
         "--provider", type=_provider_arg, metavar=_PROVIDER_METAVAR,
         help="AI provider (default: from config, else ollama). "
              "claude-code uses your Claude subscription via the claude CLI; "
+             "codex uses your ChatGPT subscription via the codex CLI; "
              "apple runs Apple Intelligence on this Mac (macOS 27); "
              "Windows-AI runs Windows' own model on a Copilot+ PC (its models are "
              "the description kinds accessible, detailed, brief and diagram, and it "
@@ -2313,6 +2329,7 @@ def cmd_models(args):
     idt models --provider ollama    — list Ollama models
     idt models --provider anthropic — list Claude models for this account
     idt models --provider claude-code — Claude on your subscription
+    idt models --provider codex     — OpenAI models on your ChatGPT subscription
     idt models --provider apple     — Apple Intelligence on this Mac
     idt models --provider Windows-AI — Windows AI on this Copilot+ PC
     idt models --refresh            — ignore the cache and ask the APIs now
@@ -2346,6 +2363,11 @@ def cmd_models(args):
     # what someone running this wants to know.
     if not args.provider or args.provider == "claude-code":
         results["claude-code"] = _claude_code_model_results()
+
+    # Codex: whether it is installed and signed in to ChatGPT, and the models
+    # its app-server lists (cached for a day, like Claude's and OpenAI's).
+    if not args.provider or args.provider == "codex":
+        results["codex"] = _codex_model_results(args)
 
     # Apple Intelligence: one on-device model and nothing to fetch, but whether
     # this Mac can run it -- macOS version, the license, Apple Intelligence
@@ -2413,6 +2435,35 @@ def _claude_code_model_results() -> dict:
     except ClaudeCodeError as exc:
         return {"status": "unavailable", "models": [], "error": str(exc)}
     return {"status": "ok", "models": list(CLAUDE_CODE_MODELS)}
+
+
+def _codex_model_results(args) -> dict:
+    """``idt models`` entry for Codex: whether it can run, and its models."""
+    from idt_core.providers import catalog
+    from idt_core.providers.codex import CodexError, check_subscription, is_available, \
+        missing_message
+
+    if not is_available():
+        return {"status": "unavailable", "models": [], "error": missing_message()}
+    try:
+        check_subscription()
+    except CodexError as exc:
+        return {"status": "unavailable", "models": [], "error": str(exc)}
+    if getattr(args, "refresh", False):
+        catalog.invalidate("codex")
+        catalog.refresh_models("codex", force=True)
+    else:
+        catalog.refresh_if_stale("codex")
+    entries = catalog.cached_models("codex")
+    if not entries:
+        return {"status": "unavailable", "models": [],
+                "error": "Codex is signed in, but its model list couldn't be read. "
+                         "Try again with: idt models --provider codex --refresh"}
+    result = {"status": "ok", "models": [entry.id for entry in entries]}
+    default = next((entry.id for entry in entries if entry.recommended), "")
+    if default:
+        result["note"] = f"{default} is Codex's default"
+    return result
 
 
 def _windows_ai_model_results() -> dict:
@@ -3289,6 +3340,7 @@ Supported providers:
   ollama     Local models via Ollama (no API key)
   apple      Apple Intelligence on this Mac (macOS 27, no API key)
   claude-code  Claude on your Claude subscription, via the claude CLI
+  codex      OpenAI models on your ChatGPT subscription, via the codex CLI
   Windows-AI Windows AI on a Copilot+ PC (no API key; describes only, no prompt)
         """,
     )
@@ -3655,7 +3707,7 @@ Supported providers:
             "broken down by provider and model. A picture described twice counts "
             "twice, since both were paid for. Models that run on your computer "
             "(Ollama, Windows AI, Apple Intelligence, MLX) show 'no charge'; Claude "
-            "Code shows 'your plan'."
+            "Code shows 'your plan' and Codex 'ChatGPT plan'."
         ),
     )
     p_stats.add_argument("source", help="Source directory (or parent directory with --all)")

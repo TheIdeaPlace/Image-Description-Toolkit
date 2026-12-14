@@ -475,6 +475,15 @@ def _get_model_description_text(provider: str, model_id: str, installed=None) ->
         parts.append("Uses your Claude subscription through Claude Code; no API key or API charges")
         return " | ".join(parts)
 
+    if provider == "codex":
+        from idt_core.providers import catalog
+
+        entry = catalog.model_entry(provider, model_id)
+        # The entry's description already says it uses the ChatGPT plan.
+        parts = [entry.description] if entry.description else []
+        parts.append("Through Codex; no API key or API charges")
+        return " | ".join(parts)
+
     if provider in ("openai", "claude"):
         # Read through the model catalog so a model the API lists but we ship no
         # metadata for says so plainly, rather than falling back to a generic
@@ -750,7 +759,7 @@ class FollowupQuestionDialog(wx.Dialog):
                     for model in [DEFAULT_OLLAMA_MODEL, "llava", "llama3.2-vision", "moondream"]:
                         self.model_combo.Append(model)
                         
-            elif provider in ("openai", "claude", "claude-code", "apple"):
+            elif provider in ("openai", "claude", "claude-code", "codex", "apple"):
                 # Live-backed list from the model catalog (issue #267), read
                 # from its cache so this stays instant on the UI thread.
                 # `keep` holds on to the model already selected, so one the
@@ -1330,7 +1339,7 @@ class ProcessingOptionsDialog(wx.Dialog):
                 else:
                     self.model_combo.Append(DEFAULT_OLLAMA_MODEL)
                     self.model_combo.SetSelection(0)
-            elif provider in ("openai", "claude", "claude-code", "apple", "windows-ai"):
+            elif provider in ("openai", "claude", "claude-code", "codex", "apple", "windows-ai"):
                 # Live-backed list from the model catalog (issue #267), read
                 # from its cache so this stays instant on the UI thread.
                 try:

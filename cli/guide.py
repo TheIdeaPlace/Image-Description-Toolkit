@@ -136,7 +136,9 @@ def _step_provider() -> str:
     print("  openai    - GPT (requires OPENAI_API_KEY)")
     print("  claude-code - Claude on your Claude subscription, through the")
     print("                Claude Code app (no API key; run 'claude auth login')")
-    providers = ["ollama", "anthropic", "openai", "claude-code"]
+    print("  codex     - OpenAI models on your ChatGPT subscription, through the")
+    print("              Codex CLI (no API key; run 'codex login')")
+    providers = ["ollama", "anthropic", "openai", "claude-code", "codex"]
 
     # Apple Intelligence is offered only where it could actually run. Unlike a
     # missing API key, "buy a Mac running macOS 27" is not a setup step, so
@@ -172,6 +174,9 @@ def _step_api_key(provider: str) -> bool:
 
     if provider == "claude-code":
         return _check_claude_code()
+
+    if provider == "codex":
+        return _check_codex()
 
     if provider == "apple":
         return _check_apple()
@@ -276,6 +281,21 @@ def _check_claude_code() -> bool:
     return True
 
 
+def _check_codex() -> bool:
+    """Codex replaces the API key step: it must be installed and signed in
+    with a ChatGPT account, or every request would fail or bill an API key."""
+    from idt_core.providers.codex import CodexError, check_subscription
+
+    try:
+        check_subscription()
+    except CodexError as exc:
+        print(f"Warning: {exc}")
+        print()
+        return get_yes_no("Continue anyway?", default=False)
+    print("Codex is signed in with your ChatGPT account. No API key needed.")
+    return True
+
+
 def _check_apple() -> bool:
     """Apple Intelligence replaces the API key step: the machine either has it
     set up or it does not, and the one setup step needs an administrator."""
@@ -345,7 +365,7 @@ def _step_model(provider: str) -> str:
         _ensure_ollama_model(choice, installed)
         return choice
 
-    if provider in ("anthropic", "openai", "claude-code", "apple", "windows-ai"):
+    if provider in ("anthropic", "openai", "claude-code", "codex", "apple", "windows-ai"):
         return _choose_api_model(provider)
 
     return get_input("Enter model name")
@@ -364,9 +384,14 @@ def _choose_api_model(provider: str) -> str:
     """
     from idt_core.providers import catalog
 
-    label = {"anthropic": "Claude", "claude-code": "Claude Code",
+    label = {"anthropic": "Claude", "claude-code": "Claude Code", "codex": "Codex",
              "apple": "Apple Intelligence", "windows-ai": "Windows AI"}.get(provider, "OpenAI")
     try:
+        if provider == "codex" and catalog.is_stale(provider):
+            # Codex's list has no built-in fallback; read it from Codex itself,
+            # locally, when there is no fresh copy (a second or two).
+            print("Reading Codex's models...")
+            catalog.refresh_if_stale(provider)
         entries = catalog.cached_models(provider)
     except Exception:
         entries = []

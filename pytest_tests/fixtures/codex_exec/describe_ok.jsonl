@@ -1,0 +1,4 @@
+{"type":"thread.started","thread_id":"01a2740a-ed10-7113-9640-9e2a588df15a"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"A small red square sits slightly left of center on a white background."}}
+{"type":"turn.completed","usage":{"input_tokens":13318,"cached_input_tokens":8448,"cache_write_input_tokens":0,"output_tokens":18,"reasoning_output_tokens":0}}

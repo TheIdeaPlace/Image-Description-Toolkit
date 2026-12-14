@@ -100,6 +100,7 @@ NO_PER_TOKEN_CHARGE = {
     "apple": "no charge",
     "mlx": "no charge",
     "claude-code": "your plan",
+    "codex": "ChatGPT plan",
 }
 
 _DATED_SNAPSHOT = re.compile(r"-(\d{4}-\d{2}-\d{2}|\d{8})$")
@@ -213,7 +214,8 @@ def estimate(provider: str, model: str, input_tokens: int, output_tokens: int):
     """(cost or None, note) for this many tokens.
 
     note is "" when there's a cost, else the reason there isn't one:
-    "no charge", "Ollama plan", "your plan" or "no price".
+    "no charge", "Ollama plan", "your plan" (Claude Code), "ChatGPT plan" (Codex)
+    or "no price".
     """
     note = no_charge_note(provider, model)
     if note:

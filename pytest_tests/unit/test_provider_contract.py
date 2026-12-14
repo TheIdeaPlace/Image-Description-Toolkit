@@ -34,6 +34,7 @@ from ai_providers import (  # noqa: E402
     AppleProvider,
     ClaudeCodeProvider,
     ClaudeProvider,
+    CodexProvider,
     ErrorKind,
     MLXProvider,
     OllamaCloudProvider,
@@ -343,6 +344,43 @@ class _ClaudeCodeDriver(ProviderDriver):
         return ClaudeCodeProvider(), script
 
 
+class _CodexDriver(ProviderDriver):
+    provider_class = CodexProvider
+    speaks_http = False
+    no_http_reason = (
+        "Codex runs the `codex` CLI as a subprocess. The CLI owns the HTTP "
+        "connection and its own retries, and reports failure as text in its "
+        "error and turn.failed events, never as a status code. Its failures are "
+        "covered by the success/timeout/garbage cases below."
+    )
+
+    def build(self, monkeypatch, tmp_path, outcomes):
+        from idt_core.providers import codex
+        from idt_core.providers.codex import CodexError
+
+        script = _Script(outcomes)
+
+        def run_codex(prompt, image_path, model, **_kwargs):
+            kind, value = script.next()
+            if kind == "ok":
+                yield ("result", {"text": value,
+                                  "usage": {"input_tokens": 10, "output_tokens": 5}})
+                return
+            if kind == "timeout":
+                raise CodexError("Codex did not finish within 300s")
+            if kind == "garbage":
+                raise CodexError("Codex returned no result: exit code 1")
+            if kind == "http":
+                raise CodexError(f"Codex: unexpected status {value}")
+            raise _ScriptExhausted(kind)
+
+        # No CLI, no sign-in, no subprocess: the transport is run_codex.
+        monkeypatch.setattr(codex, "find_codex", lambda: "codex")
+        monkeypatch.setattr(codex, "check_subscription", lambda *a, **k: None)
+        monkeypatch.setattr(codex, "run_codex", run_codex)
+        return CodexProvider(), script
+
+
 class _AppleDriver(ProviderDriver):
     provider_class = AppleProvider
     speaks_http = False
@@ -427,6 +465,7 @@ DRIVERS = [
     _OpenAIDriver(),
     _ClaudeDriver(),
     _ClaudeCodeDriver(),
+    _CodexDriver(),
     _AppleDriver(),
     _WindowsAIDriver(),
     _MLXDriver(),

@@ -93,6 +93,8 @@ class ModelEntry:
     recommended: bool = False
     supports_vision: Optional[bool] = None
     #: "curated" -- in our tables. "live" -- returned by the API, unrecognised.
+    #: "listed" -- from a listing that describes its own models (Codex's), so
+    #: known, though not in our tables.
     #: "retired" -- in our tables, absent from the live list, resolved anyway for
     #: an old workspace or chat session that still references it.
     source: str = "curated"
@@ -290,15 +292,27 @@ def _unknown_entry(provider: str, model_id: str,
     Limits stay ``None`` -- the whole reason the ``model_limits`` contract says
     ``None`` rather than a guess. ``supports_vision`` likewise.
     """
-    name = ""
+    name = description = ""
+    recommended = False
+    supports_vision = None
     if record:
         name = str(record.get("name") or "").strip()
+        # A listing that says these itself (Codex's, from `codex app-server`)
+        # is believed; the API listings carry none of them.
+        description = str(record.get("description") or "").strip()
+        recommended = record.get("recommended") is True
+        if isinstance(record.get("supports_vision"), bool):
+            supports_vision = record["supports_vision"]
     return ModelEntry(
         id=model_id,
         provider=provider,
         name=name or model_id,
-        description=NEW_MODEL_NOTE,
-        source="live",
+        description=description or NEW_MODEL_NOTE,
+        recommended=recommended,
+        supports_vision=supports_vision,
+        # A listing that describes the model itself isn't "new — details
+        # unknown"; a picker reading that for every Codex model would be wrong.
+        source="listed" if description else "live",
     )
 
 
@@ -332,7 +346,32 @@ def invalidate(provider: Optional[str] = None) -> None:
             _failed_at.pop(canonical, None)
 
 
+#: Providers with a live listing. Claude and OpenAI list through their APIs and
+#: need a key; Codex lists through `codex app-server`, signed in with ChatGPT.
+_LIVE_PROVIDERS = ("claude", "openai", "codex")
+
+#: Live providers with no key and no curated table: the listing is all there
+#: is, so an expired listing is still shown until a new one arrives, rather
+#: than an empty picker.
+_KEYLESS_LIVE = ("codex",)
+
+#: The cache's account tag for a key-less listing. Codex's list is what Codex
+#: offers, not what an account is entitled to, so one tag serves every sign-in.
+_KEYLESS_FINGERPRINT = "signin"
+
+
+def _fingerprint(provider: str) -> Optional[str]:
+    """The cache's account tag for ``provider``, or None when it needs a key
+    that isn't there."""
+    if provider in _KEYLESS_LIVE:
+        return _KEYLESS_FINGERPRINT
+    api_key = _api_key_for(provider)
+    return model_cache.account_fingerprint(api_key) if api_key else None
+
+
 def _api_key_for(provider: str) -> Optional[str]:
+    if provider in _KEYLESS_LIVE:
+        return None
     try:
         from ..keys import resolve_api_key
 
@@ -348,8 +387,13 @@ def _load(provider: str) -> List[ModelEntry]:
         if cached is not None:
             return cached
 
-        fingerprint = model_cache.account_fingerprint(_api_key_for(provider))
-        records = model_cache.read(provider, fingerprint, CACHE_TTL_SECONDS)
+        if provider in _KEYLESS_LIVE:
+            fingerprint = _KEYLESS_FINGERPRINT
+            records = (model_cache.read(provider, fingerprint, CACHE_TTL_SECONDS)
+                       or model_cache.read(provider, fingerprint, float("inf")))
+        else:
+            fingerprint = model_cache.account_fingerprint(_api_key_for(provider))
+            records = model_cache.read(provider, fingerprint, CACHE_TTL_SECONDS)
         entries = merge(provider, records) if records else curated_models(provider)
         _memo[provider] = entries
         return entries
@@ -441,6 +485,10 @@ def _fetch(provider: str, api_key: Optional[str], timeout: float,
 
         return list_models_live(api_key=api_key, timeout=timeout,
                                 keep=keep, include_all=include_all)
+    if provider == "codex":
+        from .codex import list_models_live
+
+        return list_models_live(timeout=max(timeout, 20.0))
     raise ValueError(f"no live listing for provider {provider!r}")
 
 
@@ -451,12 +499,14 @@ def is_stale(provider: str) -> bool:
     provider needs a key we do not have, or when it has no live listing at all.
     """
     canonical = _canonical(provider)
-    if canonical not in ("claude", "openai"):
+    if canonical not in _LIVE_PROVIDERS:
         return False
 
-    api_key = _api_key_for(canonical)
-    if not api_key:
+    fingerprint = _fingerprint(canonical)
+    if fingerprint is None:
         return False                       # nothing to authenticate with
+    if canonical in _KEYLESS_LIVE and not _keyless_ready(canonical):
+        return False
 
     with _lock:
         if canonical in _in_flight:
@@ -465,8 +515,16 @@ def is_stale(provider: str) -> bool:
         if failed is not None and time.monotonic() - failed < NEGATIVE_TTL_SECONDS:
             return False
 
-    fingerprint = model_cache.account_fingerprint(api_key)
     return model_cache.read(canonical, fingerprint, CACHE_TTL_SECONDS) is None
+
+
+def _keyless_ready(provider: str) -> bool:
+    """Whether a key-less provider's program is installed, so a listing can run."""
+    if provider == "codex":
+        from .codex import is_available
+
+        return is_available()
+    return False
 
 
 def refresh_models(provider: str, *, timeout: float = 8.0,
@@ -487,12 +545,15 @@ def refresh_models(provider: str, *, timeout: float = 8.0,
     that emptiness for a day.
     """
     canonical = _canonical(provider)
-    if canonical not in ("claude", "openai"):
+    if canonical not in _LIVE_PROVIDERS:
         return None
 
-    api_key = _api_key_for(canonical)
-    if not api_key:
+    fingerprint = _fingerprint(canonical)
+    if fingerprint is None:
         return None
+    if canonical in _KEYLESS_LIVE and not _keyless_ready(canonical):
+        return None
+    api_key = _api_key_for(canonical)
 
     with _lock:
         if canonical in _in_flight:
@@ -521,13 +582,13 @@ def refresh_models(provider: str, *, timeout: float = 8.0,
 
         # A listing this short is not a plausible account; treat it as a failed
         # fetch so it can neither empty the picker nor retire real models.
-        if len(records) < 3:
+        # Codex's list is checked whole by app-kit, so only an empty one fails.
+        if len(records) < (1 if canonical in _KEYLESS_LIVE else 3):
             with _lock:
                 _failed_at[canonical] = time.monotonic()
             return None
 
         entries = merge(canonical, records, keep=keep)
-        fingerprint = model_cache.account_fingerprint(api_key)
         model_cache.write(canonical, fingerprint, records)
 
         with _lock:
