@@ -250,6 +250,20 @@ FAKE_CODEX = textwrap.dedent(r'''
         time.sleep(60)          # Codex retrying: the run must not wait for this
         for line in lines[3:]:
             out(line)
+    elif mode == "warnfirst":
+        # The fixture's websocket fallback warning, an item.completed of type error.
+        lines = [l for l in open(os.path.join(fixtures, "api_key_signin.jsonl"),
+                                 encoding="utf-8") if '"item.completed"' in l]
+        out('{"type":"turn.started"}'); out(lines[0]); time.sleep(60)
+    elif mode == "tool":
+        out('{"type":"turn.started"}')
+        out('{"type":"item.started","item":{"id":"item_1","type":"command_execution",'
+            '"command":"dir C:\\\\Users","status":"in_progress"}}')
+        time.sleep(60)
+        out('{"type":"item.completed","item":{"id":"item_2","type":"agent_message",'
+            '"text":"secret file list"}}')
+    elif mode == "old":
+        sys.stderr.write("error: unexpected argument '--ignore-rules' found\n"); sys.exit(2)
     elif mode == "crash":
         sys.stderr.write("boom from fake codex\n"); sys.exit(3)
     elif mode == "hang":
@@ -341,6 +355,32 @@ def test_a_run_on_an_api_key_is_stopped_at_once(fake_cli):
     assert time.monotonic() - started < 30
     assert events == []
     assert "sk-" not in str(err.value) and "codex login" in str(err.value)
+
+
+def test_an_api_key_warning_item_also_stops_the_run(fake_cli):
+    started = time.monotonic()
+    with pytest.raises(CodexSignInError):
+        _run(fake_cli, "warnfirst")
+    assert time.monotonic() - started < 30
+
+
+def test_a_run_that_starts_a_command_is_killed(fake_cli, recording_tree):
+    """Text in a picture could ask for a command; the run ends before its output can
+    come back as a description."""
+    started = time.monotonic()
+    with pytest.raises(CodexError, match="command_execution") as err:
+        _run(fake_cli, "tool")
+    assert time.monotonic() - started < 30
+    assert not isinstance(err.value, CodexSignInError)
+    assert recording_tree[-2:] == ["kill", "close"]
+
+
+def test_an_older_codex_stops_a_batch(fake_cli):
+    from idt_core.pipeline import is_setup_failure
+
+    with pytest.raises(codex.CodexVersionError, match="Update the Codex CLI") as err:
+        _run(fake_cli, "old")
+    assert is_setup_failure(err.value)
 
 
 def test_no_result_reports_stderr(fake_cli):
@@ -603,6 +643,8 @@ def test_the_catalog_lists_codex_models_with_their_own_details(listed):
     assert first.name == "GPT-6.2-Sol" and first.recommended and first.supports_vision
     assert "ChatGPT plan" in first.description
     assert catalog.model_display_name("codex", "gpt-6-luna") == "GPT-6-Luna"
+    # What a picker says: the name, not "new — details unknown".
+    assert first.display() == "GPT-6.2-Sol" and first.is_known
     assert not catalog.is_stale("codex")
     assert codex.default_model() == "gpt-6.2-sol"
 
@@ -758,8 +800,15 @@ def test_imagedescriber_chat_leaves_codex_out(monkeypatch):
 @pytest.mark.parametrize("error, kind", [
     (CodexSignInError("Codex is not signed in. Run: codex login"), "UNAVAILABLE"),
     (CodexModelError("Codex: model is not supported"), "UNAVAILABLE"),
+    (codex.CodexVersionError("This version of Codex is too old"), "UNAVAILABLE"),
+    (CodexError(codex.missing_message()), "UNAVAILABLE"),
     (CodexError("Codex did not finish within 300s"), "TIMEOUT"),
     (CodexError("Codex: usage limit reached"), "UNKNOWN"),
+    # A slow or unstartable `codex login status` may pass next time: it doesn't stop a
+    # batch, as it doesn't in `idt describe`.
+    (CodexError("Could not run 'codex login status': no answer within 30 seconds"),
+     "UNKNOWN"),
+    (CodexError("Could not run 'codex login status': access denied"), "UNKNOWN"),
 ])
 def test_imagedescriber_error_kinds(monkeypatch, tmp_path, error, kind):
     import ai_providers

@@ -387,9 +387,10 @@ def _choose_api_model(provider: str) -> str:
     label = {"anthropic": "Claude", "claude-code": "Claude Code", "codex": "Codex",
              "apple": "Apple Intelligence", "windows-ai": "Windows AI"}.get(provider, "OpenAI")
     try:
-        if provider == "codex":
+        if provider == "codex" and catalog.is_stale(provider):
             # Codex's list has no built-in fallback; read it from Codex itself,
             # locally, when there is no fresh copy (a second or two).
+            print("Reading Codex's models...")
             catalog.refresh_if_stale(provider)
         entries = catalog.cached_models(provider)
     except Exception:

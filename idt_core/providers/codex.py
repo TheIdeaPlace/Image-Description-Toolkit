@@ -41,6 +41,12 @@ Billing guard. The point is "never touch API credits", so:
   error) rather than the ChatGPT backend is stopped at once and raised as a
   sign-in error, which stops a batch.
 
+One gap: ``codex login status`` and ``codex app-server`` (the model list)
+still read ``config.toml``; ``login status`` doesn't take
+``--ignore-user-config`` (measured: "unexpected argument"). A setting there
+that changed which sign-in is used could make the check and the run disagree.
+The run-time check above is the backstop for that.
+
 ``forced_login_method = "chatgpt"`` was tried and deliberately not used: with
 an API-key sign-in, Codex answers it by logging the user out, which is a
 change to the user's Codex setup that IDT has no business making.
@@ -73,7 +79,9 @@ from .base import BaseProvider, DescriptionResult
 __all__ = [
     "CodexError",
     "CodexProvider",
+    "CodexModelError",
     "CodexSignInError",
+    "CodexVersionError",
     "DEFAULT_MODEL",
     "build_command",
     "check_subscription",
@@ -130,6 +138,16 @@ _API_KEY_SIGNS = re.compile(
 _API_KEY_STATUS = re.compile(r"^api key|authentication is checked when you send",
                              re.IGNORECASE)
 
+#: What an older Codex's argument parser says about an option it doesn't know
+#: (measured: `codex login status --ignore-user-config` on 0.172 prints
+#: "error: unexpected argument '--ignore-user-config' found").
+_TOO_OLD = re.compile(r"unexpected argument|unrecognized subcommand|unknown option",
+                      re.IGNORECASE)
+
+#: The only items a describing run should produce. Anything else (a command,
+#: a file change, an MCP or web-search call) means the model went for a tool.
+_ALLOWED_ITEMS = frozenset({"agent_message", "reasoning", "error", "todo_list"})
+
 #: Measured: "The 'x' model is not supported when using Codex with a ChatGPT account."
 _UNSUPPORTED_MODEL = re.compile(r"model is not supported", re.IGNORECASE)
 
@@ -148,6 +166,13 @@ class CodexSignInError(CodexError):
 
     #: Read by ``pipeline.is_setup_failure``: ``idt describe`` stops the run on
     #: the first one instead of failing each remaining image.
+    setup = True
+
+
+class CodexVersionError(CodexError):
+    """The Codex CLI is too old to take IDT's options. Every picture would fail
+    the same way, so a batch stops on it."""
+
     setup = True
 
 
@@ -474,6 +499,7 @@ def run_codex(
     usage: Optional[dict] = None
     failure: Optional[str] = None
     last_error = ""
+    tool_used: Optional[str] = None
     finished = False   # stdout ended on its own, rather than an error, Stop or refusal
     try:
         for line in proc.stdout:
@@ -493,19 +519,29 @@ def run_codex(
                     failure = message or last_error or "the request failed"
                 else:
                     last_error = message
-            elif kind == "item.completed":
+            elif kind in ("item.started", "item.updated", "item.completed"):
                 item = event.get("item")
                 if not isinstance(item, dict):
                     continue
-                if item.get("type") == "agent_message":
+                item_type = item.get("type")
+                if item_type not in _ALLOWED_ITEMS:
+                    # A command, file change, tool or web search: a picture's own
+                    # text may have asked for it. The finally below kills the run
+                    # before anything it read can come back as a description.
+                    tool_used = str(item_type)
+                    break
+                if kind != "item.completed":
+                    continue
+                if item_type == "agent_message":
                     text = str(item.get("text") or "")
                     yield ("message", text)
-                elif item.get("type") == "error" and _API_KEY_SIGNS.search(
+                elif item_type == "error" and _API_KEY_SIGNS.search(
                         str(item.get("message") or "")):
                     raise _api_key_problem()
             elif kind == "turn.completed":
                 usage = event.get("usage") if isinstance(event.get("usage"), dict) else {}
-        finished = True
+        # Not after a break for a tool: that run is killed below.
+        finished = tool_used is None
     finally:
         if timer:
             timer.cancel()
@@ -529,6 +565,10 @@ def run_codex(
 
     if timed_out.is_set():
         raise CodexError(f"Codex did not finish within {int(timeout)}s")
+    if tool_used is not None:
+        raise CodexError(
+            f"Codex started to use a tool ({tool_used}) instead of only describing the "
+            "picture, so it was stopped. Text in the picture may have asked for it.")
     if failure is not None:
         if _UNSUPPORTED_MODEL.search(failure):
             raise CodexModelError(f"Codex: {failure} Choose another Codex model.")
@@ -539,6 +579,12 @@ def run_codex(
                   or f"exit code {proc.returncode}")
         if _API_KEY_SIGNS.search(detail):
             raise _api_key_problem()
+        if _TOO_OLD.search(detail):
+            # An older Codex that doesn't know one of the options: every picture
+            # would fail the same way, so a batch stops here.
+            raise CodexVersionError(
+                f"This version of Codex is too old for IDT ({detail[:200]}). "
+                "Update the Codex CLI (npm install -g @openai/codex), then try again.")
         raise CodexError(f"Codex returned no result: {detail}")
     yield ("result", {"text": text, "usage": usage})
 
@@ -593,7 +639,7 @@ class CodexProvider(BaseProvider):
                                              codex=self._codex):
                     if kind == "result":
                         result = value
-            except (CodexSignInError, CodexModelError):
+            except (CodexSignInError, CodexModelError, CodexVersionError):
                 raise
             except CodexError as exc:
                 # A sign-in that expired mid-batch shows up as an ordinary

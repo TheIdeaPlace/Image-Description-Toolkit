@@ -2077,26 +2077,27 @@ class CodexProvider(AIProvider):
         from idt_core.converter import load_for_api
         from idt_core.generation import user_options
         from idt_core.providers.codex import (
-            CodexError, CodexModelError, CodexProvider as _CoreProvider, CodexSignInError,
+            CodexError, CodexProvider as _CoreProvider, missing_message,
         )
 
         try:
             core = _CoreProvider(model=model or "", options=user_options("codex"))
             image_bytes, mime_type = load_for_api(Path(image_path))
             result = core.describe(image_bytes, mime_type, prompt)
-        except (CodexSignInError, CodexModelError) as exc:
-            # Signed out, an API key instead of ChatGPT, or a model Codex doesn't
-            # offer on ChatGPT. UNAVAILABLE, not AUTH: the AUTH text is "check API
-            # key", wrong for a subscription sign-in. Both kinds stop a batch.
-            raise_provider_error(provider="Codex", kind=ErrorKind.UNAVAILABLE,
-                                 message=str(exc))
         except CodexError as exc:
             message = str(exc)
-            lowered = message.lower()
-            if "did not finish within" in lowered:
+            if getattr(exc, "setup", False):
+                # Signed out, an API key instead of ChatGPT, a model Codex doesn't
+                # offer on ChatGPT, or a Codex too old for IDT's options.
+                # UNAVAILABLE, not AUTH: the AUTH text is "check API key", wrong
+                # for a subscription sign-in. Both kinds stop a batch.
+                kind = ErrorKind.UNAVAILABLE
+            elif "did not finish within" in message.lower():
                 kind = ErrorKind.TIMEOUT
-            elif "not installed" in lowered or "codex login" in lowered:
-                # Setup problems (missing, signed out): retrying cannot help.
+            elif message == missing_message():
+                # Not installed: retrying cannot help. A `codex login status`
+                # that was slow or couldn't start is not this: it may pass next
+                # time, as `idt describe` treats it.
                 kind = ErrorKind.UNAVAILABLE
             else:
                 # Includes a used-up plan allowance, which resets in hours --

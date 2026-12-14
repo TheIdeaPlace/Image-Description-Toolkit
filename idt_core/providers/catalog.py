@@ -93,6 +93,8 @@ class ModelEntry:
     recommended: bool = False
     supports_vision: Optional[bool] = None
     #: "curated" -- in our tables. "live" -- returned by the API, unrecognised.
+    #: "listed" -- from a listing that describes its own models (Codex's), so
+    #: known, though not in our tables.
     #: "retired" -- in our tables, absent from the live list, resolved anyway for
     #: an old workspace or chat session that still references it.
     source: str = "curated"
@@ -308,7 +310,9 @@ def _unknown_entry(provider: str, model_id: str,
         description=description or NEW_MODEL_NOTE,
         recommended=recommended,
         supports_vision=supports_vision,
-        source="live",
+        # A listing that describes the model itself isn't "new — details
+        # unknown"; a picker reading that for every Codex model would be wrong.
+        source="listed" if description else "live",
     )
 
 
