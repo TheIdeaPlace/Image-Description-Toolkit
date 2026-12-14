@@ -22,6 +22,25 @@ for _p in (str(_ROOT), str(_ROOT / "imagedescriber")):
 _SOURCE = (_ROOT / "imagedescriber" / "imagedescriber_wx.py").read_text(encoding="utf-8")
 
 
+def test_cost_rows_read_like_a_taxi_meter():
+    """The batch window's lines, in app-kit's FIGURES style (moved here from
+    test_pricing_and_price_check.py so that file stays windowless)."""
+    pytest.importorskip("wx")
+    from batch_progress_dialog import cost_rows
+
+    stats = {"cost": 0.0365, "avg_cost": 0.00096, "cost_note": ""}
+    rows = cost_rows(stats, total=6083, current=38)
+    # Projected: the 38 done, exactly, plus the average for the 6,045 to go.
+    assert rows == ["  Estimated Cost So Far:    3.6 cents",
+                    "  Average Cost per Image:   0.096 cents",
+                    "  Projected Batch Cost:     about $5.84"]
+    # No projection while videos are still extracting (the total is still growing).
+    assert len(cost_rows(stats, total=6083, extracting=True)) == 2
+    assert cost_rows({"cost": None, "cost_note": "no charge"}, total=10) == [
+        "  Estimated Cost:           no charge (runs on your computer)"]
+    assert cost_rows({"cost": None, "cost_note": ""}, total=10) == []
+
+
 def test_every_new_batch_window_starts_the_meter_afresh():
     """Wherever a batch window is made, the meter is reset just before it."""
     lines = _SOURCE.splitlines()

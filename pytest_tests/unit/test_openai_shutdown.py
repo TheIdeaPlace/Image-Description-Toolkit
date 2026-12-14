@@ -44,7 +44,7 @@ class ServerError(Exception):
 def test_retired_and_still_priced(model):
     assert model in oai.RETIRED_MODELS
     assert model not in oai.OPENAI_MODELS
-    assert model in pricing.KEPT_FOR_OLD_WORKSPACES
+    assert model in pricing.kept_for_old_workspaces()
     assert "12/11/2026" in oai.get_openai_model_info(model)["description"]
 
 

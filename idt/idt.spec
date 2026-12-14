@@ -160,6 +160,12 @@ a = Analysis(
         'theideaplace_appkit',
         'theideaplace_appkit.cli_agents',
         'theideaplace_appkit.codex_app_server',
+        # idt_core.keys and idt_core.pricing (app-kit#51): keys, the system's
+        # credential store, and the shared price table (prices.json, in appkit_datas).
+        'theideaplace_appkit.ai',
+        'theideaplace_appkit.ai.keys',
+        'theideaplace_appkit.ai.secrets',
+        'theideaplace_appkit.ai.prices',
 
         # ---- HTTP / network ----
         'requests', 'requests.adapters', 'requests.packages',

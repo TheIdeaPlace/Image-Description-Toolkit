@@ -12,6 +12,15 @@
 
 ### 🐛 Bug Fixes
 
+**Costs: prices and keys shared with The Chat Place**
+- Prices now come from one table shared with The Chat Place (app-kit's `theideaplace_appkit.ai.prices`). `idt stats`, ImageDescriber's cost meter and Test Key all use it. IDT's own copy is gone, and so is IDT's weekly price check: app-kit checks the shared table against Anthropic's and OpenAI's pricing pages every week.
+- gpt-5.6-sol is charged OpenAI's list price, $5 per million input tokens and $30 per million output tokens. Its promotional price of $4 and $20 ended on November 30, 2026, and IDT kept using it (#526).
+- A very small cost reads "less than 0.0001 cents". It used to read "6e-05 cents", which a screen reader says as "6 e minus 05 cents" (#556).
+- Other costs read the same as before, for example "0.096 cents", "2.1 cents" and "$1.24".
+- API keys are found and kept by app-kit's shared code too, in the same order as before: the environment, then the system's credential store, then the settings file, then old key files. Keys you saved before stay where they are and keep working. Nothing has to be entered again.
+- On a Mac, keys are now saved to the Keychain directly, not through the `security` command. A key saved by an earlier version may ask once for permission the first time IDT reads it. Choose Always Allow to stop it asking.
+- On Linux, keys are saved to the Secret Service when `secret-tool` is installed. Without it, they're saved in the settings file, as before.
+
 **Claude Code: a sturdier lookup and a cleaner environment**
 - The Claude Code provider now finds `claude` and checks its sign-in through app-kit's shared `cli_agents` module, as The Chat Place does.
 - The `claude` lookup skips `.cmd` shims and finds Homebrew installs when IDT is started from the Finder.

@@ -1,83 +1,87 @@
-"""The shared price table, the batch window's cost meter, and the weekly
-check that compares the table with the providers' pricing pages.
+"""Prices from app-kit's shared table, and the batch window's cost meter.
 
-Providers don't report prices, so the table is copied by hand and goes stale:
-before 11/17/2026 it had no price for any Claude 5.x model and charged Opus
-4.8 three times its real price.
+The table is app-kit's ``theideaplace_appkit.ai.prices`` (app-kit#51); app-kit's
+weekly Model prices workflow checks it against the providers' pricing pages.
+What IDT still has to hold up is here: every model it offers is priced, its
+costs read the way they always have (app-kit's FIGURES style), and it keeps no
+table of its own to drift from the shared one.
 """
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
 _ROOT = Path(__file__).resolve().parents[2]
-for p in (str(_ROOT), str(_ROOT / "tools")):
-    if p not in sys.path:
-        sys.path.insert(0, p)
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
 
 from idt_core import pricing  # noqa: E402
-import check_model_prices as checker  # noqa: E402
+from theideaplace_appkit.ai import prices as shared  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
-ANTHROPIC_PAGE = """---
-title: Pricing
----
-## Model pricing
 
-| Model | Base input tokens | 5m cache writes | 1h cache writes | Cache hits and refreshes | Output tokens |
-| --- | --- | --- | --- | --- | --- |
-| Claude Fable 5.2 | $8 / MTok | $10 / MTok | $16 / MTok | $0.20 / MTok | $40 / MTok |
-| Claude Mythos 5.2 ([limited availability](https://example.com)) | $8 / MTok | $10 / MTok | $16 / MTok | $0.20 / MTok | $40 / MTok |
-| Claude Opus 5.5 | $4 / MTok | $5 / MTok | $8 / MTok | $0.20 / MTok<sup>2</sup> | $20 / MTok |
-| Claude Opus 4.1 ([retired, except on Bedrock](https://example.com)) | $15 / MTok | $18.75 / MTok | $30 / MTok | $1.50 / MTok | $75 / MTok |
-| Claude Sonnet 5 | $2 / MTok<sup>3</sup> | $2.50 / MTok | $4 / MTok | $0.20 / MTok | $10 / MTok |
-| Claude Haiku 5.5 (for prompts up to 100,000 tokens) | $0.10 / MTok | $0.125 / MTok | $0.20 / MTok | $0.01 / MTok | $0.50 / MTok |
-| Claude Haiku 5.5 (for prompts over 100,000 tokens) | $0.50 / MTok | $0.625 / MTok | $1 / MTok | $0.05 / MTok | $2.50 / MTok |
-| Claude Nova 6 | $3 / MTok | $3.75 / MTok | $6 / MTok | $0.30 / MTok | $15 / MTok |
+# --- One table, app-kit's ---------------------------------------------------
 
-## Cloud platform pricing
+def test_idt_keeps_no_price_table_of_its_own():
+    """The duplicate table is gone: any price IDT gives is app-kit's."""
+    assert not hasattr(pricing, "PRICES")
+    assert not hasattr(pricing, "Price")
+    for model, (inp, out) in pricing.flat_prices().items():
+        price = shared.rates_for(model)
+        assert (float(price.input), float(price.output)) == (inp, out), model
 
-| Model | Input | Output |
-| --- | --- | --- |
-| Claude Opus 5.5 | $99 / MTok | $99 / MTok |
-"""
-
-OPENAI_PAGE = """# Pricing
-### Standard pricing data
-| Model | Short context input | Short context output | Short context cached input |
-| --- | --- | --- | --- |
-| gpt-6-luna | $0.10 | $0.50 | $0.01 |
-| gpt-5.5 (<272K context length) | $5.00 | $30.00 | $0.50 |
-| gpt-5.5-pro (<272K context length) | $30.00 | $180.00 | - |
-
-| Model | Input | Output | Cached input |
-| --- | --- | --- | --- |
-| gpt-5.2 | $1.75 | $14.00 | $0.175 |
-| gpt-5-mini | $0.25 | $2.00 | $0.025 |
-### Batch pricing data
-| Model | Input | Output |
-| --- | --- | --- |
-| gpt-5.2 | $0.88 | $7.00 |
-"""
-
-
-# --- The table -------------------------------------------------------------
 
 def test_every_offered_claude_model_has_a_price():
+    """What the weekly check's "Offered by IDT, no price" used to catch: a model
+    added to IDT's list needs its price in app-kit first."""
     from idt_core.providers.claude import CLAUDE_MODELS
+    priced = pricing.provider_prices("claude")
     for model in CLAUDE_MODELS:
-        assert model in pricing.PRICES["claude"], model
+        assert model in priced, model
+
+
+def test_every_offered_openai_model_has_a_price():
+    from idt_core.providers.openai_provider import OPENAI_MODELS
+    priced = pricing.provider_prices("openai")
+    for model in OPENAI_MODELS:
+        assert model in priced, model
+
+
+def test_gpt_5_6_sol_is_charged_the_pricing_pages_price_now():
+    """#526: the page says $5 / $30 since the promotional $4 / $20 ended on
+    November 30, 2026; IDT's own table still had $4 / $20."""
+    assert pricing.rates_for("gpt-5.6-sol") == (5.0, 30.0)
+    before = shared.rates_for("gpt-5.6-sol", as_of=datetime(2026, 11, 1, tzinfo=timezone.utc))
+    assert (before.input, before.output) == (4, 20)
+
+
+def test_kept_for_old_workspaces_are_priced_but_marked():
+    kept = pricing.kept_for_old_workspaces()
+    assert {"claude-haiku-3-5-20241022", "o4-mini", "gpt-5-nano"} <= kept
+    for model in kept:
+        assert pricing.rates_for(model) is not None, model
 
 
 def test_dated_snapshot_is_priced_as_its_model():
     assert pricing.rates_for("gpt-5-mini-2025-08-07") == pricing.rates_for("gpt-5-mini")
 
 
+def test_unknown_and_empty_models_have_no_price():
+    assert pricing.rates_for("claude-future-9") is None
+    assert pricing.rates_for("") is None
+    assert pricing.rates_for(None) is None
+    assert pricing.provider_prices("ollama") == {}
+
+
+# --- Estimates --------------------------------------------------------------
+
 @pytest.mark.parametrize("provider, model, note", [
     ("ollama", "moondream", "no charge"),
     ("ollama", "kimi-k2.5:cloud", "Ollama plan"),
     ("claude-code", "haiku", "your plan"),
+    ("codex", "gpt-6-sol", "ChatGPT plan"),
     ("claude", "claude-future-9", "no price"),
 ])
 def test_estimate_says_why_there_is_no_price(provider, model, note):
@@ -87,13 +91,32 @@ def test_estimate_says_why_there_is_no_price(provider, model, note):
 def test_estimate_prices_tokens():
     cost, note = pricing.estimate("claude", "claude-haiku-5-5", 3925, 932)
     assert note == "" and cost == pytest.approx((3925 * 0.10 + 932 * 0.50) / 1e6)
+    assert isinstance(cost, float)
 
+
+@pytest.mark.parametrize("tokens", [None, 12.0, "x", -5])
+def test_estimate_takes_any_token_count_a_workspace_holds(tokens):
+    """app-kit refuses anything but a whole number 0 or more; a workspace holds
+    None for a provider that reported nothing, and JSON can give 12.0."""
+    cost, note = pricing.estimate("claude", "claude-haiku-5-5", tokens, 0)
+    assert note == "" and cost >= 0
+
+
+def test_one_long_request_is_charged_the_long_context_rate():
+    long_prompt = 150_000
+    one = pricing.cost_of("claude-haiku-5-5", long_prompt, 0)
+    summed = pricing.cost_of("claude-haiku-5-5", long_prompt, 0, one_request=False)
+    assert one == pytest.approx(long_prompt * 0.50 / 1e6)
+    assert summed == pytest.approx(long_prompt * 0.10 / 1e6)
+
+
+# --- Costs as words ---------------------------------------------------------
 
 @pytest.mark.parametrize("amount, text", [
     # From a dollar up: dollars and cents.
     (12.5, "$12.50"), (1234.5, "$1,234.50"), (1.0, "$1.00"), (0.9951, "$1.00"),
     # Under a dollar: cents, so lines in the batch window compare by ear
-    # (Kelly's run: "$0.02" beside "0.11 cents" sounded wrong; it was 2.1 cents).
+    # ("$0.02" beside "0.11 cents" sounded wrong; it was 2.1 cents).
     (0.36, "36 cents"), (0.62, "62 cents"), (0.0212, "2.1 cents"),
     (0.0011, "0.11 cents"), (0.00096, "0.096 cents"), (0.000005, "0.0005 cents"),
     (0.004999, "0.5 cents"), (0.01, "1 cent"), (0.009996, "1 cent"),
@@ -106,6 +129,21 @@ def test_estimate_prices_tokens():
 def test_format_dollars(amount, text):
     assert pricing.format_dollars(amount) == text
 
+
+@pytest.mark.parametrize("cents", [0.00006, 0.00005, 0.000099, 0.0000951])
+def test_tiny_amounts_are_never_read_in_scientific_notation(cents):
+    """#556: 0.00006 cents read "6e-05 cents", which a screen reader says as
+    "6 e minus 05 cents"."""
+    text = pricing.format_dollars(cents / 100)
+    assert text == "less than 0.0001 cents"
+    assert "e-" not in text
+
+
+def test_format_dollars_takes_the_shared_estimates_decimal():
+    assert pricing.format_dollars(shared.estimate("claude-haiku-5-5", 3925, 932)) == "0.086 cents"
+
+
+# --- The meter ----------------------------------------------------------------
 
 def test_cost_meter_prices_each_picture_once_and_canonicalizes(monkeypatch):
     calls = []
@@ -133,8 +171,6 @@ def test_cost_meter_is_fast_for_a_big_batch():
     assert time.perf_counter() - start < 0.05      # constant work per update
 
 
-# --- The meter ---------------------------------------------------------------
-
 def test_running_cost_adds_up_the_batch_so_far():
     recs = [{"provider": "claude", "model": "claude-haiku-5-5", "input": 3925, "output": 932}] * 38
     meter = pricing.running_cost(recs)
@@ -150,135 +186,12 @@ def test_running_cost_for_a_free_model_says_why():
     assert meter == {"cost": None, "avg": None, "note": "no charge"}
 
 
-def test_cost_rows_read_like_a_taxi_meter(monkeypatch):
-    monkeypatch.syspath_prepend(str(_ROOT / "imagedescriber"))
-    pytest.importorskip("wx")
-    from batch_progress_dialog import cost_rows
-
-    stats = {"cost": 0.0365, "avg_cost": 0.00096, "cost_note": ""}
-    rows = cost_rows(stats, total=6083, current=38)
-    # Projected: the 38 done, exactly, plus the average for the 6,045 to go.
-    assert rows == ["  Estimated Cost So Far:    3.6 cents",
-                    "  Average Cost per Image:   0.096 cents",
-                    "  Projected Batch Cost:     about $5.84"]
-    # No projection while videos are still extracting (the total is still growing).
-    assert len(cost_rows(stats, total=6083, extracting=True)) == 2
-    assert cost_rows({"cost": None, "cost_note": "no charge"}, total=10) == [
-        "  Estimated Cost:           no charge (runs on your computer)"]
-    assert cost_rows({"cost": None, "cost_note": ""}, total=10) == []
+# The batch window's cost rows are tested in test_cost_meter_every_batch.py:
+# they need wx, which would make this whole file a GUI test.
 
 
-# --- The weekly check --------------------------------------------------------
-
-def test_anthropic_page_is_read_from_the_model_pricing_table_only():
-    page = checker.parse_anthropic(ANTHROPIC_PAGE)
-    assert page["Claude Opus 5.5"] == (4.0, 20.0, False)        # not the cloud table's $99
-    assert page["Claude Haiku 5.5"] == (0.10, 0.50, False)      # the up-to-100K row
-    assert page["Claude Sonnet 5"] == (2.0, 10.0, False)        # footnote marker ignored
-    assert page["Claude Mythos 5.2"][:2] == (8.0, 40.0)         # link text kept, link dropped
-    assert page["Claude Opus 4.1"][2] is True                   # retired
-
-
-def test_openai_page_is_read_from_the_standard_tables_only():
-    page = checker.parse_openai(OPENAI_PAGE)
-    assert page["gpt-5.2"] == (1.75, 14.0, False)               # not the batch $0.88
-    assert page["gpt-5.5"] == (5.0, 30.0, False)                # context note stripped
-    assert page["gpt-6-luna"] == (0.10, 0.50, False)
-
-
-def test_compare_finds_changed_new_unpriced_and_gone(monkeypatch):
-    monkeypatch.setattr(pricing, "PRICES", {"claude": {
-        "claude-opus-5-5": pricing.Price("Claude Opus 5.5", 5.0, 25.0),     # page: 4 / 20
-        "claude-haiku-5-5": pricing.Price("Claude Haiku 5.5", 0.10, 0.50),  # matches
-        "claude-gone-1": pricing.Price("Claude Gone 1", 1.0, 5.0),          # not on page
-    }})
-    page = checker.parse_anthropic(ANTHROPIC_PAGE)
-    found = checker.compare("claude", page, ["claude-opus-5-5", "claude-new-offered"])
-    kinds = {}
-    for kind, text in found:
-        kinds.setdefault(kind, []).append(text)
-    assert any("claude-opus-5-5" in t and "$4 / $20" in t for t in kinds["price"])
-    assert any("Claude Nova 6" in t for t in kinds["new"])
-    assert not any("Mythos" in t for t in kinds["new"])            # ignored on purpose
-    assert not any("Opus 4.1" in t for t in kinds["new"])          # retired rows aren't new
-    assert any("claude-gone-1" in t for t in kinds["gone"])
-    assert any("claude-new-offered" in t for t in kinds["unpriced"])
-
-
-def test_ignored_pro_models_are_not_reported(monkeypatch):
-    monkeypatch.setattr(pricing, "PRICES", {"openai": {
-        "gpt-5.2": pricing.Price("gpt-5.2", 1.75, 14.0)}})
-    found = checker.compare("openai", checker.parse_openai(OPENAI_PAGE), ["gpt-5.2"])
-    assert not any("pro" in t for _, t in found)
-    assert any("gpt-6-luna" in t for _, t in found)
-
-
-def test_report_says_ok_when_everything_matches():
-    assert checker.report({"claude": [], "openai": []}, []).startswith("OK")
-
-
-def test_a_page_that_cant_be_read_is_reported_not_ignored(tmp_path):
-    empty = tmp_path / "empty.md"
-    empty.write_text("# nothing here", encoding="utf-8")
-    out = tmp_path / "report.md"
-    code = checker.main(["--anthropic", str(empty), "--openai", str(empty), "--report", str(out)])
-    text = out.read_text(encoding="utf-8")
-    # ERROR, not DIFFERS, and a failing exit: the workflow fails the run and
-    # leaves an open issue's real findings alone.
-    assert code == 1
-    assert text.startswith("ERROR")
-    assert "Couldn't check" in text and "layout" in text
-
-
-# --- The real pages, as of 11/18/2026 ----------------------------------------
-# Copies in pytest_tests/fixtures/pricing/, so a parser change that breaks on
-# the real layout fails here, not only on a Monday.
-
-_FIXTURES = _ROOT / "pytest_tests" / "fixtures" / "pricing"
-
-
-def test_the_real_anthropic_page_parses():
-    page = checker.parse_anthropic((_FIXTURES / "anthropic-pricing-2026-11-18.md")
-                                   .read_text(encoding="utf-8"))
-    assert page["Claude Haiku 5.5"][:2] == (0.10, 0.50)        # the up-to-100K row
-    assert page["Claude Opus 5.5"][:2] == (4.0, 20.0)
-    assert page["Claude Sonnet 5"][:2] == (2.0, 10.0)          # footnote marker
-    assert page["Claude Opus 4.1"][2] is True                  # retired
-    assert len(page) >= 15
-
-
-def test_the_real_openai_page_parses():
-    page = checker.parse_openai((_FIXTURES / "openai-pricing-2026-11-18.md")
-                                .read_text(encoding="utf-8"))
-    assert page["gpt-5.2"][:2] == (1.75, 14.0)                  # standard, not batch
-    assert page["gpt-5-nano"][:2] == (0.05, 0.40)
-    assert page["gpt-5.5"][:2] == (5.0, 30.0)                   # long-context table, short rate
-    assert page["gpt-6-luna"][:2] == (0.10, 0.50)
-
-
-def test_every_claude_price_matches_the_real_page():
-    page = checker.parse_anthropic((_FIXTURES / "anthropic-pricing-2026-11-18.md")
-                                   .read_text(encoding="utf-8"))
-    from idt_core.providers.claude import CLAUDE_MODELS
-    assert [f for f in checker.compare("claude", page, list(CLAUDE_MODELS))] == []
-
-
-def test_every_openai_price_matches_the_real_page():
-    """Issue #453: fourteen models on the page had no price in IDT, and three
-    offered models (shut down) had none on the page."""
-    page = checker.parse_openai((_FIXTURES / "openai-pricing-2026-11-18.md")
-                                .read_text(encoding="utf-8"))
-    from idt_core.providers.openai_provider import OPENAI_MODELS
-    assert [f for f in checker.compare("openai", page, list(OPENAI_MODELS))] == []
-
-
-def test_every_offered_openai_model_has_a_price():
-    from idt_core.providers.openai_provider import OPENAI_MODELS
-    for model in OPENAI_MODELS:
-        assert model in pricing.PRICES["openai"], model
-
-
-def test_kept_for_old_workspaces_are_not_reported_gone():
-    page = checker.parse_anthropic(ANTHROPIC_PAGE)
-    found = checker.compare("claude", page, [])
-    assert not any("claude-haiku-3-5" in t for _, t in found)
+def test_idt_runs_no_price_check_of_its_own():
+    """app-kit's Model prices workflow checks the shared table; a second check
+    here would file issues against a table IDT no longer has."""
+    assert not (_ROOT / "tools" / "check_model_prices.py").exists()
+    assert not (_ROOT / ".github" / "workflows" / "model-prices.yml").exists()

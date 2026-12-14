@@ -2912,12 +2912,13 @@ def cmd_prompts(args):
 # ------------------------------------------------------------------ #
 
 #: Prices for `idt stats`, {model: (input, output)} in USD per million tokens.
-#: The table itself lives in idt_core/pricing.py, shared with ImageDescriber
-#: and checked weekly against the providers' pricing pages.
+#: The table itself is app-kit's (theideaplace_appkit.ai.prices), shared with
+#: ImageDescriber through idt_core/pricing.py and checked weekly in app-kit
+#: against the providers' pricing pages.
 from idt_core import pricing as _pricing  # noqa: E402
 
 #: Read-only view of idt_core.pricing for tests and scripts; `idt stats`
-#: prices through _pricing.rates_for, so changing this changes nothing.
+#: prices through _pricing.cost_of, so changing this changes nothing.
 STATS_COST_TABLE = _pricing.flat_prices()
 
 #: Descriptions that aren't AI output and cost nothing: a web page's alt text,
@@ -2994,8 +2995,10 @@ def stats_token_rows(items) -> list:
             elif row["missing_tokens"] >= row["descriptions"]:
                 note = "no token data"
             else:
-                cost = (row["input_tokens"] / 1_000_000 * rates[0]
-                        + row["output_tokens"] / 1_000_000 * rates[1])
+                # Totals over many descriptions: the standard rates, never a
+                # long-context rate meant for one long prompt.
+                cost = _pricing.cost_of(model, row["input_tokens"], row["output_tokens"],
+                                        one_request=False)
                 if row["missing_tokens"]:
                     partial = True
                     note = f"{row['missing_tokens']} without token counts"

@@ -64,7 +64,7 @@ def test_a_shut_down_model_still_shows_its_name(model_id):
 @pytest.mark.parametrize("model_id", RETIRED_MODELS)
 def test_a_shut_down_model_is_still_priced_for_old_workspaces(model_id):
     assert pricing.rates_for(model_id) is not None
-    assert model_id in pricing.KEPT_FOR_OLD_WORKSPACES
+    assert model_id in pricing.kept_for_old_workspaces()
 
 
 def test_a_shut_down_model_does_not_return_after_a_refresh():
@@ -103,7 +103,7 @@ def test_limits_match_the_model_pages():
 def test_cost_buckets_follow_the_input_price():
     """$ under $1, $$ under $3, $$$ under $6, $$$$ above, as for Claude."""
     for model_id in OPENAI_MODELS:
-        price = pricing.PRICES["openai"][model_id].input
+        price = pricing.provider_prices("openai")[model_id].input
         expected = "$" if price < 1 else "$$" if price < 3 else "$$$" if price < 6 else "$$$$"
         assert OPENAI_MODEL_METADATA[model_id]["cost"] == expected, model_id
 

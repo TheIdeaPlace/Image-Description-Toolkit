@@ -109,7 +109,8 @@ ImageDescriber keeps its own persistence: chat turns are still `ImageDescription
 ### Key Shared Utilities
 - `idt_core/workspace.py` — `Workspace` (open/create a bundle, items, `status()`), `WorkspaceDefaults`
 - `idt_core/metadata.py` — `MetadataExtractor` (EXIF date priority order), `prompt_context()` vs `display_context()`
-- `idt_core/keys.py` — the one API key lookup
+- `idt_core/keys.py` — the one API key lookup, a thin layer over app-kit's `theideaplace_appkit.ai.keys` and `ai.secrets`. Keys are kept under IDT's names (`SecretStore("Image Description Toolkit", user_name="idt")`, entries `claude`, `openai`, `ollama.com`), so keys saved by older versions read as they are; never rename them. A key never goes on a command line or into a log.
+- `idt_core/pricing.py` — costs from app-kit's one price table (`theideaplace_appkit.ai.prices`, `prices.json`); IDT has no table of its own. `format_dollars` is app-kit's `cost_words(style=FIGURES)`. Price fixes go into app-kit, whose weekly Model prices workflow checks the table, then IDT's app-kit pin moves. A new model in IDT's lists needs its app-kit price first.
 - `imagedescriber/workspace_manager.py` — `get_default_workspaces_root()`, `sanitize_workspace_name()`
 - `shared/wx_common.py` — wxPython helpers
 - `shared/utility_functions.py` — `sanitize_name()`, `sanitize_filename()` for filesystem-safe names

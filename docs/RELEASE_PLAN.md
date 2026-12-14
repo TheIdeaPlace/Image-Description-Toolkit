@@ -376,7 +376,7 @@ hidden, windows and skip unless `IDT_REQUIRE_WX=1`.
 | build-windows.yml | build, sign, installer; no tests |
 | windows-ai-helper.yml | dotnet tests |
 | release.yml | tag; version and notes checks; both builds; publish |
-| codeql.yml, model-prices.yml, publish-docs.yml | as named |
+| codeql.yml, publish-docs.yml | as named (the weekly model price check is app-kit's now) |
 
 **Not covered anywhere in CI:** running the installer, any GUI test against the frozen app,
 and anything a screen reader says. `integration/test_frozen_executable.py` looks for

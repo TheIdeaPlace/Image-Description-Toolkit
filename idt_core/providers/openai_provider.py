@@ -20,7 +20,8 @@ from .base import BaseProvider, DescriptionResult
 #   * context window, max output, image input and status (deprecated / shut
 #     down): each model's page, https://developers.openai.com/api/docs/models/<id>.md
 #     ("Model details", "Supported features: image_input", "Status:");
-#   * prices: idt_core/pricing.py, from the pricing page's Standard table.
+#   * prices: app-kit's prices.json (theideaplace_appkit.ai.prices, through
+#     idt_core/pricing.py), from the pricing page's Standard table.
 #
 # Every model offered here takes image input (its model page lists
 # "image_input" and "Input modalities: text, image") and answers on
