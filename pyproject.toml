@@ -12,9 +12,9 @@ dependencies = [
     "pillow-heif>=1.9.0",
     "piexif>=1.1.3",
     "requests>=2.25.0",
-    "ollama>=0.6.3",
-    "openai>=3.60.0",
-    "anthropic>=2.14.0",
+    "ollama>=0.6.5",
+    "openai>=3.68.0",
+    "anthropic>=2.20.0",
     # Pinned to an app-kit commit, as in requirements.txt.
     "theideaplace-appkit @ https://github.com/TheIdeaPlace/app-kit/archive/36351a1350082812f9dcb3d0a950390538e75e07.zip#subdirectory=python",
     "beautifulsoup4>=4.15.0",
