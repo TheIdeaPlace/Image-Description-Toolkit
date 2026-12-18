@@ -64,7 +64,9 @@ jobs:
         env:
           IDT_REAL_SECRET_SERVICE: absent
         run: |
-          unset DBUS_SESSION_BUS_ADDRESS
+          # GDBus falls back to $XDG_RUNTIME_DIR/bus, which a runner may have.
+          unset DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR
+          env | grep -i dbus || echo "No D-Bus variables."
           python -m pytest -q --no-cov -p no:cacheprovider \
             pytest_tests/unit/test_api_key_resolution.py
 

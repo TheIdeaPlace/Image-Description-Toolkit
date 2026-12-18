@@ -1944,8 +1944,11 @@ class ConfigureDialog(wx.Dialog):
         removed — the store outranks the config in resolution order, so a
         stale config copy would be both a leak and a lie.
         """
-        from idt_core.keys import credential_store_name, set_api_key
+        from idt_core.keys import clean_key, credential_store_name, set_api_key
 
+        # The same cleaning set_api_key does, so a key with a pasted line
+        # break works from the config file too.
+        api_key = clean_key(api_key)
         if credential_store_name():
             if not set_api_key(canonical, api_key):
                 # The store refused it (a locked keyring whose prompt was
@@ -1971,8 +1974,10 @@ class ConfigureDialog(wx.Dialog):
         """Replace an unrecognised provider's key where it lives: in the
         config file, under the same name. The credential store would hide it
         (only known providers are read from there) and nothing would use it."""
+        from idt_core.keys import clean_key
+
         config = self.configs.setdefault("image_describer", {})
-        config.setdefault("api_keys", {})[name] = api_key
+        config.setdefault("api_keys", {})[name] = clean_key(api_key)
         self._save_image_describer_config()
 
     def on_add_api_key(self, event):
@@ -2004,7 +2009,8 @@ class ConfigureDialog(wx.Dialog):
             self.api_keys_list.SetFocus()
             show_error(
                 self,
-                f"The key wasn't saved: {credential_store_name()} didn't accept it.",
+                f"The key wasn't saved: {credential_store_name()} didn't accept it. "
+                f"If it's locked, unlock it and add the key again.",
                 "Key Not Saved")
             # The selection never moved, so focus is back on the same row.
             self.api_keys_list.SetFocus()

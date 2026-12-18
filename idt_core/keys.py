@@ -182,8 +182,13 @@ class _MacSecurityToolStore:
         return done.returncode == 0
 
 
-#: Whether the Secret Service answered, checked once per process (None: not yet).
+#: Whether the Secret Service answered (None: not asked yet). True is kept for
+#: the process; False only for ``_NO_SERVICE_RECHECK`` seconds, so a keyring
+#: that starts after IDT, or a check that timed out, is found again rather
+#: than sending every key to the config file until the next launch.
 _secret_service_state: Optional[bool] = None
+_secret_service_checked_at = 0.0
+_NO_SERVICE_RECHECK = 60.0
 
 
 def _secret_service_running() -> bool:
@@ -193,10 +198,16 @@ def _secret_service_running() -> bool:
     anywhere; treated as no store, keys go to the config file as before.
 
     One ``secret-tool search`` for an entry nobody has, without ``--unlock``,
-    so a locked keyring answers without a prompt. Nothing found is exit 1 and
-    no message; a missing service is a D-Bus error on standard error."""
-    global _secret_service_state
-    if _secret_service_state is None:
+    so a locked keyring answers without a prompt. Nothing found is a clean
+    exit with no message; a missing service is a D-Bus error on standard
+    error. Up to five seconds the first time, then cached (see above)."""
+    global _secret_service_state, _secret_service_checked_at
+    import time
+
+    stale = (_secret_service_state is False
+             and time.monotonic() - _secret_service_checked_at > _NO_SERVICE_RECHECK)
+    if _secret_service_state is None or stale:
+        _secret_service_checked_at = time.monotonic()
         try:
             done = _secrets._secret_tool(
                 ["search", "service", _CRED_SERVICE, "account", "idt-service-check"],
@@ -237,7 +248,12 @@ class _PresenceOnly:
         self._store = store
 
     def load(self, name: str) -> Optional[str]:
-        return "kept" if self._store.has(name) else None
+        has = getattr(self._store, "has", None)
+        if has is None:
+            # A store with no way to check: reading is the only answer, and a
+            # missing method mustn't read as "no key".
+            return self._store.load(name)
+        return "kept" if has(name) else None
 
 
 def credential_store_name() -> str:
@@ -341,11 +357,13 @@ def key_source(provider: str) -> Optional[str]:
     """Where the resolved key comes from, for settings UIs.
 
     One of "environment", "credential store", "config file", "legacy file",
-    or None when no key is found. Asks app-kit with the same arguments as
-    :func:`resolve_api_key`, so a UI can't show a different answer than
-    resolution uses. On Linux the store is only asked whether the key is
-    there (:class:`_PresenceOnly`), so a locked keyring doesn't hold up the
-    settings window with an unlock prompt.
+    or None when no key is found. Asks app-kit with the same sources, in the
+    same order, as :func:`resolve_api_key`. One difference, on Linux: the
+    store is only asked whether the key is there (:class:`_PresenceOnly`),
+    so a locked keyring doesn't hold up the settings window with an unlock
+    prompt. So with a locked keyring whose prompt is then dismissed, this
+    says "credential store" while resolution, which has to read the key,
+    goes on to the config file or finds none.
     """
     name = _canonical(provider)
     if name not in ENV_VARS:
@@ -356,7 +374,7 @@ def key_source(provider: str) -> Optional[str]:
     return _shared_keys.key_source(name, store, _EXTRA_SOURCES)
 
 
-def _clean_key(value) -> str:
+def clean_key(value) -> str:
     """The key as typed or pasted, with every space and line break taken out.
     No provider's key holds one, and one pasted inside a key (a wrapped line)
     made the Mac's Keychain tool refuse it, reported as the Keychain's fault."""
@@ -375,7 +393,7 @@ def set_api_key(provider: str, value: str) -> bool:
     value.
     """
     name = _canonical(provider)
-    value = _clean_key(value)
+    value = clean_key(value)
     if name not in ENV_VARS or not value:
         return False
     store = _store()
@@ -416,7 +434,7 @@ def store_api_key(provider: str, value: str) -> str:
     the person would be told it was saved.
     """
     name = _canonical(provider)
-    value = _clean_key(value)
+    value = clean_key(value)
     if not name or not value:
         return ""
 

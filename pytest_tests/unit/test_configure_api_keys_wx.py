@@ -157,9 +157,10 @@ def test_an_accepted_key_removes_the_config_copy(env, monkeypatch):
 def test_without_a_store_the_key_goes_to_the_config_file(env, monkeypatch):
     dlg, _cfg, _wx, _ = env
     saved = _fake_store(monkeypatch, "", accepts=False)
-    assert dlg._store_key("openai", "new") is True
+    assert dlg._store_key("openai", " ne\nw ") is True
     assert saved == [], "no store: set_api_key is never tried"
-    assert dlg.configs["image_describer"]["api_keys"]["openai"] == "new"
+    assert dlg.configs["image_describer"]["api_keys"]["openai"] == "new", \
+        "cleaned as the store's copy would be"
 
 
 def test_a_refused_key_says_so_and_keeps_the_row(env, monkeypatch):
@@ -174,7 +175,8 @@ def test_a_refused_key_says_so_and_keeps_the_row(env, monkeypatch):
     _select(dlg, "openai")
     _capture_dialog(monkeypatch, cfg, wx, result=wx.ID_OK, key="typed")
     dlg.on_add_api_key(None)
-    assert errors == [("The key wasn't saved: the Secret Service didn't accept it.",
+    assert errors == [("The key wasn't saved: the Secret Service didn't accept it. "
+                       "If it's locked, unlock it and add the key again.",
                        "Key Not Saved")]
     assert warnings == []
     assert dlg._selected_api_key_provider() == "openai"

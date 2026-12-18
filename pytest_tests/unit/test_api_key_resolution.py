@@ -281,6 +281,11 @@ class FakeStore:
             raise OSError("store unavailable")
         return self.kept.get(name)
 
+    def has(self, name):
+        if self.broken:
+            raise OSError("store unavailable")
+        return name in self.kept
+
     def save(self, name, value):
         if self.broken:
             raise shared_secrets.SecretStoreError("didn't keep it")
@@ -850,3 +855,45 @@ class TestDeleteAndPlatforms:
         assert key_module.store_api_key("claude", "sk-x") == "config file"
         written = json_mod.loads(config_path.read_text(encoding="utf-8"))
         assert written == {"api_keys": {"claude": "sk-x"}}
+
+
+def test_presence_only_reads_a_store_that_cannot_check():
+    """A store without has() is read, not taken as holding no key."""
+    class LoadOnly:
+        def load(self, name):
+            return "sk-kept" if name == "claude" else None
+
+    presence = key_module._PresenceOnly(LoadOnly())
+    assert presence.load("claude") == "sk-kept"
+    assert presence.load("openai") is None
+
+
+def test_no_secret_service_is_checked_again_after_a_minute(monkeypatch):
+    """A keyring that starts after IDT, or a check that timed out, is found
+    again: only "running" is kept for the process."""
+    import time
+
+    answers = [b"Cannot autolaunch D-Bus without X11 $DISPLAY", b""]
+    calls = []
+
+    class Done:
+        def __init__(self, err):
+            self.returncode = 1 if err else 0
+            self.stdout, self.stderr = b"", err
+
+    def fake_secret_tool(args, data=None, timeout=30):
+        calls.append(args)
+        return Done(answers[min(len(calls) - 1, 1)])
+
+    now = [1000.0]
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(shared_secrets, "_secret_tool", fake_secret_tool)
+    assert key_module._secret_service_running() is False
+    now[0] += 30
+    assert key_module._secret_service_running() is False
+    assert len(calls) == 1, "not asked again within the minute"
+    now[0] += 31
+    assert key_module._secret_service_running() is True
+    now[0] += 3600
+    assert key_module._secret_service_running() is True
+    assert len(calls) == 2, "running is kept"

@@ -45,8 +45,9 @@ jobs:
           open=$(gh issue list --label "$label" --state open --json number --jq '.[0].number')
           # Only the prices count: app-kit's weekly check moves "checked" and
           # "pages" without changing any price.
-          jq -S .models pinned.json > pinned.models.json
-          jq -S .models main.json > main.models.json
+          # -e: a renamed "models" would be null on both sides and read as a match.
+          jq -eS .models pinned.json > pinned.models.json
+          jq -eS .models main.json > main.models.json
           if cmp -s pinned.models.json main.models.json; then
             if [ -n "$open" ]; then
               gh issue comment "$open" --body "The pinned app-kit commit ($pin) has the same prices as app-kit's main again."
@@ -61,7 +62,7 @@ jobs:
             echo "To fix: move the app-kit commit in \`requirements.txt\`, \`idt/requirements.txt\`, \`imagedescriber/requirements.txt\` and \`chatapp/requirements.txt\` to app-kit's main, and run the tests."
             echo
             echo '```diff'
-            diff -u pinned.models.json main.models.json | head -n 200 || true
+            diff -u --label pinned --label main pinned.models.json main.models.json | head -n 200 || true
             echo '```'
             echo
             echo "_Checked by the [app-kit prices workflow]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)._"
@@ -70,7 +71,8 @@ jobs:
             # An edit notifies nobody, so a comment says when the difference
             # has changed since the issue last described it.
             # GitHub may store the body with CRLFs or trailing spaces, and the
-            # run link changes every week; neither is a change in prices.
+            # run link changes every week; neither is a change in prices. The
+            # diff is labelled, so it has no file times that differ every run.
             norm() { tr -d '\r' | sed -e '/^_Checked by/d' -e 's/[[:space:]]*$//'; }
             old=$(gh issue view "$open" --json body --jq .body | norm)
             new=$(norm < body.md)
