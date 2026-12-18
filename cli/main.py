@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shlex
 import sys
@@ -629,6 +630,24 @@ def _mirror_source_path(source: Path, root: Path) -> Path:
     return root / name
 
 
+def _is_bare_workspace_name(workspace_arg: str) -> bool:
+    """A bare name ("trip") goes under the workspace root. Anything written as a
+    path ("./trip", ".\\trip", "~/trip", "trip.idtw") is taken as a path, relative
+    to the current folder (#459). Path(".\\trip").parent is ".", the same as a
+    bare name's, so this looks at what was typed rather than the parsed path."""
+    from idt_core.workspace import BUNDLE_EXT
+
+    if BUNDLE_EXT in workspace_arg or workspace_arg.startswith("~"):
+        return False
+    return not any(sep in workspace_arg for sep in ("/", "\\"))
+
+
+def _workspace_arg_path(workspace_arg: str, cfg) -> Path:
+    if _is_bare_workspace_name(workspace_arg):
+        return cfg.workspace_root_path() / workspace_arg
+    return Path(workspace_arg).expanduser()
+
+
 def _open_or_create_workspace(source: Path, workspace_arg: Optional[str]):
     """
     Resolve the .idtw bundle for a describe run.
@@ -641,10 +660,7 @@ def _open_or_create_workspace(source: Path, workspace_arg: Optional[str]):
 
     cfg = UserConfig.load()
     if workspace_arg:
-        wp = Path(workspace_arg).expanduser()
-        is_bare_name = (wp.parent == Path(".")) and (BUNDLE_EXT not in workspace_arg)
-        if is_bare_name:
-            wp = cfg.workspace_root_path() / workspace_arg
+        wp = _workspace_arg_path(workspace_arg, cfg)
     else:
         wp = _mirror_source_path(source, cfg.workspace_root_path())
 
@@ -674,10 +690,7 @@ def _resolve_download_workspace(url: str, workspace_arg: Optional[str]):
 
     cfg = UserConfig.load()
     if workspace_arg:
-        wp = Path(workspace_arg).expanduser()
-        is_bare_name = (wp.parent == Path(".")) and (BUNDLE_EXT not in workspace_arg)
-        if is_bare_name:
-            wp = cfg.workspace_root_path() / workspace_arg
+        wp = _workspace_arg_path(workspace_arg, cfg)
     else:
         wp = cfg.workspace_root_path() / domain_name(url)
 
@@ -1051,7 +1064,7 @@ def cmd_describe(args):
             ws.save_item(m)
     available = [i for i in all_items if not i.is_missing]
     if missing and not args.quiet:
-        print(f"Missing:    {len(missing)} referenced original(s) not found on disk — skipping")
+        print(f"Missing:    {_missing_words(missing)} not found on disk — skipping")
 
     queue = available if args.redescribe else [i for i in available if not i.described]
     pipeline = WorkspacePipeline(ws, provider)
@@ -1113,7 +1126,7 @@ def cmd_describe(args):
                      not_tried=pipeline.not_tried)
     _report_halt(pipeline, ws, redescribe=args.redescribe, declined_announced=True)
     if missing and not args.quiet:
-        print(f"Skipped {len(missing)} missing original(s) not found on disk.")
+        print(f"Skipped {_missing_words(missing)} not found on disk.")
     if pipeline.halted:
         _set_console_title(f"IDT - Stopped early ({described} of {_total} described)")
     else:
@@ -1132,6 +1145,19 @@ def cmd_describe(args):
         _auto_export_workspace(ws, args.quiet)
 
     return _describe_exit_code(described, errors + videos_failed)
+
+
+def _missing_words(missing) -> str:
+    """"3 originals and 2 video frames": a frame IDT extracted isn't an original,
+    so it isn't counted as one (#473)."""
+    frames = sum(1 for i in missing if getattr(i, "parent_video", None))
+    originals = len(missing) - frames
+    parts = []
+    if originals:
+        parts.append(f"{originals} original{'s' if originals != 1 else ''}")
+    if frames:
+        parts.append(f"{frames} video frame{'s' if frames != 1 else ''}")
+    return " and ".join(parts)
 
 
 def _ask_again_hint(provider_name: str) -> str:
@@ -1458,6 +1484,8 @@ def _cmd_describe_stdin(args):
     paths = [p for p in paths if p.exists()]
     if not paths:
         sys.exit(EXIT_FAILED)
+    if getattr(args, "limit", None):
+        paths = paths[: args.limit]
 
     source = Path(getattr(args, "project", None) or "").resolve() if getattr(args, "project", None) else _common_ancestor(paths)
     ws = _open_or_create_workspace(source, getattr(args, "workspace", None))
@@ -1508,7 +1536,11 @@ def _cmd_describe_stdin(args):
             progress.update(event.item.display_name, success=True)
             if args.quiet and event.item.descriptions:
                 # Pipeline-friendly output: original source path TAB description
-                print(f"{event.item.source_path}\t{event.item.descriptions[-1].text}")
+                print(f"{event.item.source_path}\t{event.item.descriptions[-1].text}",
+                      flush=True)
+            elif getattr(args, "show_descriptions", False) and event.item.descriptions:
+                print(event.item.descriptions[-1].text)
+                print()
         else:
             errors += 1
             progress.update(event.item.display_name, success=False, error=event.error)
@@ -1521,6 +1553,10 @@ def _cmd_describe_stdin(args):
         ws.record_described_with(provider_name, model, geocode=bool(args.geocode))
         ws.save_manifest()
 
+    if getattr(args, "embed", False) and described > 0:
+        print(file=sys.stderr if args.quiet else sys.stdout)
+        _do_embed_workspace(ws, force=False, dry_run=False, quiet=args.quiet)
+
     # A path piped in that doesn't exist was asked for and not described, so it
     # counts as a failure (unlike a folder run's missing originals, which the
     # user never named).
@@ -1528,15 +1564,17 @@ def _cmd_describe_stdin(args):
 
 
 def _common_ancestor(paths: list[Path]) -> Path:
+    """The deepest folder holding every path. Compared by whole path parts, so
+    ...\\p\\a and ...\\p\\ab share ...\\p, not ...\\p\\a (#458). Pictures on different
+    drives share no folder: the first one's folder is used, and the others sit
+    at the top of the workspace."""
     if not paths:
         raise ValueError("No paths given")
-    if len(paths) == 1:
+    parents = [str(p.parent) for p in paths]
+    try:
+        return Path(os.path.commonpath(parents))
+    except ValueError:
         return paths[0].parent
-    common = paths[0].parent
-    for p in paths[1:]:
-        while common != p and not str(p).startswith(str(common)):
-            common = common.parent
-    return common
 
 
 # ------------------------------------------------------------------ #
@@ -1869,10 +1907,8 @@ def _cmd_status_all(root: Path, args) -> None:
         if not Workspace.is_bundle(bundle):
             continue
         try:
-            st = Workspace.open(bundle).status()
-            # normalize keys to match the legacy rows used below
-            rows.append({"total": st["total"], "described": st["described"],
-                         "source": st["path"]})
+            # The same fields as `idt status --json` gives for one workspace (#470).
+            rows.append(Workspace.open(bundle).status())
         except Exception:
             continue
 
@@ -1902,8 +1938,9 @@ def _cmd_status_all(root: Path, args) -> None:
     print()
     for r in rows:
         pct = int(r["described"] / r["total"] * 100) if r["total"] else 0
-        src = Path(r["source"])
-        print(f"  {src.name:40s}  {r['described']:5d}/{r['total']:5d}  {pct:3d}%")
+        # A workspace row names its bundle; a legacy .idt row, its source folder.
+        label = r.get("name") or Path(r["source"]).name
+        print(f"  {label:40s}  {r['described']:5d}/{r['total']:5d}  {pct:3d}%")
 
 
 # ------------------------------------------------------------------ #
@@ -2471,8 +2508,16 @@ def cmd_models(args):
         try:
             from idt_core.providers.ollama import OllamaProvider, DEFAULT_MODEL
             provider_inst = OllamaProvider(model=DEFAULT_MODEL, host=args.ollama_host)
-            models = provider_inst.list_models()
+            models = provider_inst.list_models(raise_errors=True)
             results["ollama"] = {"status": "ok", "models": models}
+        except ConnectionError:
+            # The client's ConnectionError: nothing answered at the host (#466).
+            host = args.ollama_host or "http://127.0.0.1:11434"
+            results["ollama"] = {
+                "status": "unavailable", "models": [],
+                "error": f"not running at {host}. Start Ollama, or install it from "
+                         "https://ollama.com/download.",
+            }
         except Exception as e:
             results["ollama"] = {"status": "error", "error": str(e)}
 
@@ -2936,7 +2981,7 @@ def cmd_watch(args):
         print(f"Workspace: {ws.path}")
         print(f"Provider:  {provider_name}  model: {model}")
         print(f"Interval:  {args.interval}s  prompt: {_prompt_label(provider_name, model, prompt_name)}")
-        print("Press Ctrl+C to stop.\n")
+        print("Press Ctrl+C to stop.\n", flush=True)
 
     ws.record_prompt(provider_name, prompt_name)
     ws.save_manifest()
@@ -2955,20 +3000,22 @@ def cmd_watch(args):
         for event in pipeline.run_items(new_items, options):
             if event.skipped:
                 if not args.quiet:
-                    print(f"Skipped: {event.item.display_name} ({event.error})")
+                    print(f"Skipped: {event.item.display_name} ({event.error})", flush=True)
             elif event.success:
                 totals["described"] += 1
                 desc = event.item.active_description
                 if not args.quiet:
-                    print(f"Described: {event.item.display_name}")
+                    print(f"Described: {event.item.display_name}", flush=True)
                     if desc:
                         preview = desc.text[:120] + ("..." if len(desc.text) > 120 else "")
-                        print(f"  {preview}\n")
+                        print(f"  {preview}\n", flush=True)
                 elif desc:
-                    print(f"{event.item.source_path}\t{desc.text}")
+                    # Flushed: a pipe gets each line as it comes, not when 8 KB has built up (#461).
+                    print(f"{event.item.source_path}\t{desc.text}", flush=True)
             else:
                 totals["failed"] += 1
-                print(f"Error: {event.item.display_name}: {event.error}", file=sys.stderr)
+                print(f"Error: {event.item.display_name}: {event.error}", file=sys.stderr,
+                      flush=True)
         _report_halt(pipeline, ws, redescribe=False, watching=True)
         if any(i.described for i in new_items):
             ws.record_described_with(provider_name, model, geocode=bool(args.geocode))
@@ -3927,6 +3974,27 @@ def _show_provider_warnings() -> None:
     source.addHandler(handler)
 
 
+#: Windows errors for a network location that wants a sign-in first.
+_WINERROR_SIGN_IN = {86, 1219, 1244, 1326}
+#: Windows errors for a network location that can't be reached at all.
+_WINERROR_UNREACHABLE = {53, 59, 64, 67, 121, 1222, 1231, 1232}
+
+
+def _error_words(exc: BaseException) -> str:
+    """What the last-resort error line says. A network path that wants a sign-in
+    or can't be reached says so in words, not as Windows' raw "[WinError 1326]
+    The user name or password is incorrect" (#471). Anything else is as before."""
+    code = getattr(exc, "winerror", None) if isinstance(exc, OSError) else None
+    if code in _WINERROR_SIGN_IN or code in _WINERROR_UNREACHABLE:
+        where = exc.filename or "that network location"
+        if code in _WINERROR_SIGN_IN:
+            return (f"Windows needs a user name and password for {where}. Open it in "
+                    "File Explorer and sign in, then try again.")
+        return (f"can't reach {where}. Check that the computer or drive it's on is "
+                "turned on and connected, then try again.")
+    return str(exc)
+
+
 def main():
     # Ensure stdout/stderr can emit any Unicode character on Windows (cp1252 is the
     # default and chokes on arrows, curly quotes, etc. found in AI descriptions).
@@ -3973,7 +4041,7 @@ def main():
         print("\nInterrupted.", file=sys.stderr)
         sys.exit(130)
     except Exception as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        print(f"Error: {_error_words(exc)}", file=sys.stderr)
         sys.exit(1)
     if isinstance(rc, int) and not isinstance(rc, bool) and rc:
         sys.exit(rc)

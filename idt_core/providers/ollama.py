@@ -596,8 +596,12 @@ class OllamaProvider(BaseProvider):
             truncated=truncated,
         )
 
-    def list_models(self) -> list[str]:
+    def list_models(self, raise_errors: bool = False) -> list[str]:
         """Return names of vision-capable models available in this Ollama instance.
+
+        An Ollama that can't be reached gives an empty list, unless
+        ``raise_errors`` is set: then the client's error comes through, so
+        ``idt models`` can say Ollama isn't running instead of "0 models" (#466).
 
         Models without vision must not be offered for description. Ollama accepts
         an attached image for them and silently discards it, so the model writes a
@@ -610,6 +614,8 @@ class OllamaProvider(BaseProvider):
         try:
             models = client.list()
         except Exception:
+            if raise_errors:
+                raise
             return []
 
         out: list[str] = []
