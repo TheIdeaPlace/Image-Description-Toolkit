@@ -431,3 +431,49 @@ def test_describe_reports_missing_frames_as_frames(tmp_path, idt_home, monkeypat
     out = capsys.readouterr().out
     assert "1 video frame not found on disk" in out
     assert "original" not in out.split("Missing:")[1].splitlines()[0]
+
+
+# --------------------------------------------------------------------------- #
+# Second review                                                                #
+# --------------------------------------------------------------------------- #
+
+def test_stdin_progress_counts_only_what_will_be_described(tmp_path, idt_home, monkeypatch):
+    import idt_core.progress as progress_mod
+
+    totals = []
+    real = progress_mod.Progress
+
+    class Recording(real):
+        def __init__(self, total, *a, **k):
+            totals.append(total)
+            super().__init__(total, *a, **k)
+
+    monkeypatch.setattr(progress_mod, "Progress", Recording)
+    pics = [_jpeg(tmp_path / "in" / f"{n}.jpg") for n in "abcde"]
+    _stdin(monkeypatch, pics)
+    assert run_idt(monkeypatch, "describe", "-", "--limit", "2", *DESCRIBE) == 0
+    assert totals == [2]
+
+
+def test_dot_inside_a_bundle_opens_that_bundle(tmp_path, idt_home, monkeypatch):
+    from idt_core.workspace import Workspace
+    ws = Workspace.create(tmp_path / "t", name="t")
+    monkeypatch.chdir(ws.path)
+    assert cli_main._workspace_arg_path(".", None).resolve() == ws.path.resolve()
+
+
+@pytest.mark.parametrize("typed,example", [(".", "./trip"), ("./", "./trip"),
+                                           (".\\", ".\\trip"), ("~", "~/trip")])
+def test_the_refusal_suggests_a_path_in_that_folder(typed, example, tmp_path, idt_home,
+                                                    monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    if typed == ".\\" and os.name != "nt":
+        pytest.skip("a backslash is a file name character off Windows")
+    with pytest.raises(SystemExit):
+        cli_main._workspace_arg_path(typed, None)
+    assert f"such as {example!r}" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a colon is a drive letter on Windows")
+def test_a_colon_is_just_a_name_off_windows():
+    assert cli_main._is_bare_workspace_name("a:b") is True

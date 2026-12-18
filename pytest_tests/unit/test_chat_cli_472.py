@@ -138,3 +138,48 @@ def test_one_shot_empty_reply_exits_1(monkeypatch):
                         lambda *a, **k: _Engine([ChatThinking("x"), _finished()]))
     monkeypatch.setattr(cli_main, "_chat_default_model", lambda canonical: "m")
     assert run_idt(monkeypatch, "chat", "--provider", "ollama", "-m", "hi", "--no-save") == 1
+
+
+# --------------------------------------------------------------------------- #
+# Second review                                                                #
+# --------------------------------------------------------------------------- #
+
+def test_quiet_still_gets_the_thinking_hint(capsys):
+    engine = _Engine([ChatThinking("hmm"), _finished()])
+    assert cli_main._chat_stream_turn(engine, "hi", None, quiet=True) is False
+    assert "--no-think" in capsys.readouterr().err
+
+
+def test_show_thinking_without_thinking_gets_no_hint(capsys):
+    engine = _Engine([_finished()])
+    assert cli_main._chat_stream_turn(engine, "hi", None, show_thinking=True) is False
+    err = capsys.readouterr().err
+    assert "finished without an answer." in err and "--no-think" not in err
+
+
+def test_passing_over_the_default_says_so(monkeypatch, capsys):
+    _default(monkeypatch, "codex")
+    assert cli_main._chat_default_provider() == "ollama"
+    assert "Codex, can't chat here, so idt chat is using Ollama" in capsys.readouterr().err
+
+
+def test_passing_over_the_default_is_quiet_with_quiet(monkeypatch, capsys):
+    _default(monkeypatch, "windows-ai")
+    assert cli_main._chat_default_provider(quiet=True) == "ollama"
+    assert capsys.readouterr().err == ""
+
+
+def test_a_resumed_conversation_names_its_own_provider(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli_main._chat_provider_or_exit("mlx", resumed=True)
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert "this conversation used MLX" in err and "--provider" in err
+
+
+def test_chat_providers_come_from_the_registry():
+    from idt_core.providers.registry import can_chat, runs_on_command_line
+    assert cli_main._CHAT_PROVIDERS[0] == "ollama"
+    assert all(can_chat(p) and runs_on_command_line(p) for p in cli_main._CHAT_PROVIDERS)
+    assert "codex" not in cli_main._CHAT_PROVIDERS
+    assert "windows-ai" not in cli_main._CHAT_PROVIDERS

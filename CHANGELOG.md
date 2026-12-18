@@ -20,7 +20,7 @@
 - `idt status --all --json` gives each workspace the same fields as `idt status --json`: name, path, total, described, undescribed and sources (#470).
 - A network location that needs a sign-in, or can't be reached, gets an error in words, ending with the Windows error number. `idt show` on one used to print "[WinError 1326] The user name or password is incorrect" (#471).
 - `idt describe` counts missing video frames as frames: "Missing: 2 originals and 3 video frames not found on disk". It used to count every one as a "referenced original" (#473).
-- `idt chat` starts with the default provider when it can chat, rather than always Ollama. A reply with no text, such as a thinking model that used the whole `--max-tokens` on thinking, is an error, and `--message` exits 1. `--provider Windows-AI` or `codex` says it can't chat, rather than listing the choices (#472).
+- `idt chat` starts with the default provider when it can chat, rather than always Ollama. When the default can't chat, such as Windows AI or Codex, it says it's using Ollama instead. A reply with no text, such as a thinking model that used the whole `--max-tokens` on thinking, is an error, and `--message` exits 1. `--provider Windows-AI` or `codex` says it can't chat, rather than listing the choices (#472).
 
 **`idt describe --showgui` says which options it can't use (#468)**
 - `--showgui` takes only `--provider`, `--model`, `--prompt`, `--geocode` or `--no-geocode`, `--copy-originals` or `--no-copy-originals`, and `--quiet`. Any other option given with it, such as `--limit`, `--prompt-text`, `--temperature` or `--workspace`, used to be dropped without a word. Now the command stops before ImageDescriber opens, names the options to leave out, and exits with code 2.

@@ -641,7 +641,7 @@ def _is_bare_workspace_name(workspace_arg: str) -> bool:
         return False
     if workspace_arg in (".", ".."):
         return False                                   # a folder, refused below
-    if len(workspace_arg) > 1 and workspace_arg[1] == ":":
+    if os.name == "nt" and len(workspace_arg) > 1 and workspace_arg[1] == ":":
         return False                                   # a drive: D:trip, D:\\trip
     return not any(sep in workspace_arg for sep in ("/", "\\"))
 
@@ -649,13 +649,17 @@ def _is_bare_workspace_name(workspace_arg: str) -> bool:
 def _workspace_arg_path(workspace_arg: str, cfg) -> Path:
     if _is_bare_workspace_name(workspace_arg):
         return cfg.workspace_root_path() / workspace_arg
+    from idt_core.workspace import Workspace
+
     path = Path(workspace_arg).expanduser()
+    if Workspace.is_bundle(path):
+        return path                                    # "." standing in a bundle
     # ".", "./", "~" or a drive root names a folder, not a workspace in it: a
     # workspace there would be made beside it, as "<home>.idtw" (#459 review).
     if path.name in ("", ".", "..") or path.resolve() == Path.home().resolve():
+        example = workspace_arg.rstrip("/\\") + ("\\" if "\\" in workspace_arg else "/") + "trip"
         print(f"Error: {workspace_arg!r} is a folder, not a workspace name. Give a name "
-              f"for the workspace, such as {str(Path(workspace_arg) / 'trip')!r}.",
-              file=sys.stderr)
+              f"for the workspace, such as {example!r}.", file=sys.stderr)
         sys.exit(EXIT_USAGE)
     return path
 
@@ -1537,9 +1541,11 @@ def _cmd_describe_stdin(args):
         extract_metadata=args.extract_metadata,
         geocode=args.geocode,
     )
-    progress = Progress(total=len(items), quiet=args.quiet)
-    described = errors = 0
     pipeline = WorkspacePipeline(ws, provider)
+    # Counted from what will be described, not every path piped in: --limit and
+    # pictures described before leave some out (#458 review).
+    progress = Progress(total=len(pipeline.items_queue(items, options)), quiet=args.quiet)
+    described = errors = 0
 
     for event in pipeline.run_items(items, options):
         if event.skipped:
@@ -2753,24 +2759,38 @@ def _chat_default_model(provider: str) -> str:
 
 #: The providers `idt chat` can talk to, by canonical name. "anthropic" is
 #: accepted for Claude, as everywhere on the command line.
-_CHAT_PROVIDERS = ("ollama", "claude", "claude-code", "openai", "apple")
+def _command_line_chat_providers() -> tuple:
+    from idt_core.providers.registry import COMMAND_LINE_PROVIDERS, can_chat
+
+    order = ("ollama", "claude", "claude-code", "openai", "apple")
+    allowed = {p for p in COMMAND_LINE_PROVIDERS if can_chat(p)}
+    return tuple(p for p in order if p in allowed) + tuple(sorted(allowed - set(order)))
 
 
-def _chat_default_provider() -> str:
+_CHAT_PROVIDERS = _command_line_chat_providers()
+
+
+def _chat_default_provider(quiet: bool = False) -> str:
     """The configured default provider when it can chat here, else Ollama (#472).
     `idt chat` used to start Ollama whatever the default was."""
     from idt_core.config import UserConfig
-    from idt_core.providers.registry import capabilities_for
+    from idt_core.providers.registry import capabilities_for, display_name
 
     try:
         configured = UserConfig.load().default_provider
     except Exception:                                            # noqa: BLE001
         return "ollama"
     canonical = capabilities_for(configured).provider
-    return canonical if canonical in _CHAT_PROVIDERS else "ollama"
+    if canonical in _CHAT_PROVIDERS:
+        return canonical
+    if (configured or "").strip() and not quiet:
+        print(f"Note: the default provider, {display_name(configured)}, can't chat here, "
+              "so idt chat is using Ollama. Use --provider to choose another.",
+              file=sys.stderr)
+    return "ollama"
 
 
-def _chat_provider_or_exit(provider_name: str) -> str:
+def _chat_provider_or_exit(provider_name: str, resumed: bool = False) -> str:
     """The canonical name of a provider `idt chat` can use, or a usage error that
     says why not: one that only describes pictures says so, rather than argparse's
     list of choices (#472)."""
@@ -2780,6 +2800,13 @@ def _chat_provider_or_exit(provider_name: str) -> str:
     if canonical in _CHAT_PROVIDERS:
         return canonical
     choices = ", ".join(_CHAT_PROVIDERS)
+    if resumed:
+        # The name came from the saved conversation (IDT Chat offers MLX on a
+        # Mac), not from what was typed.
+        print(f"Error: this conversation used {display_name(provider_name)}, which idt chat "
+              f"can't use. To continue it here, add --provider with one of {choices}.",
+              file=sys.stderr)
+        sys.exit(EXIT_USAGE)
     if canonical != "unknown" and not capabilities_for(canonical).chat:
         print(f"Error: {display_name(canonical)} can't chat; it only describes pictures. "
               f"idt chat works with {choices}.", file=sys.stderr)
@@ -2809,6 +2836,7 @@ def _chat_stream_turn(engine, text, options, quiet=False, attachments=(),
     completed = False
     thinking_noted = False
     answered = False
+    thought = False
     try:
         for event in generator:
             if isinstance(event, ChatDelta):
@@ -2816,6 +2844,7 @@ def _chat_stream_turn(engine, text, options, quiet=False, attachments=(),
                 sys.stdout.write(event.text)
                 sys.stdout.flush()
             elif isinstance(event, ChatThinking):
+                thought = thought or bool(event.text.strip())
                 # Thinking goes to stderr so piping stdout still yields only
                 # the answer. Without --show-thinking, one note explains the
                 # silence instead of pages of scratch work.
@@ -2852,8 +2881,7 @@ def _chat_stream_turn(engine, text, options, quiet=False, attachments=(),
                     # A reply with no text isn't an answer (#472). A thinking model
                     # can spend the whole --max-tokens budget thinking.
                     hint = (" It spent the reply thinking: a larger --max-tokens, or "
-                            "--no-think, may help." if thinking_noted or show_thinking
-                            else "")
+                            "--no-think, may help." if thought else "")
                     print(f"Error: the model finished without an answer.{hint}",
                           file=sys.stderr)
                     completed = False
@@ -2907,8 +2935,10 @@ def cmd_chat(args):
     else:
         session = ChatSession()
 
-    provider_name = args.provider or session.provider or _chat_default_provider()
-    canonical = _chat_provider_or_exit(provider_name)
+    provider_name = (args.provider or session.provider
+                     or _chat_default_provider(quiet=args.quiet))
+    canonical = _chat_provider_or_exit(
+        provider_name, resumed=bool(not args.provider and session.provider))
 
     model = args.model or (session.model if not args.provider else "") \
         or _chat_default_model(canonical)
