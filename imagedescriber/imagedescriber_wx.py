@@ -4211,17 +4211,11 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
                     show_error(self, "Could not create a workspace bundle for the autostart run.")
                     return
             else:
-                logger.info("CHECKPOINT 3: Workspace is None or Untitled - showing save dialog")
-                # CRITICAL: Must Raise() before showing modal dialogs — without it the dialog
-                # can appear hidden behind the main window and block all further UI actions.
-                self.Raise()
-                if not self._ask_before_choosing_bundle():
-                    return
-
-                if not self._prompt_and_create_bundle("Save Workspace Bundle"):
-                    # User cancelled the bundle creation dialog
-                    return
-        logger.info("CHECKPOINT 3 PASSED: Workspace file is valid (not None/Untitled)")
+                # Saved after Processing Options, below: its "Copy original images into
+                # the workspace" choice is applied when the bundle is first saved, so
+                # saving first made that box do nothing for this workspace (#569).
+                logger.info("CHECKPOINT 3: Workspace is None or Untitled - saving after options")
+        logger.info("CHECKPOINT 3 PASSED")
 
         # Auto-save before batch processing — deferred to the "Saving workspace"
         # stage in _launch_batch so it runs off the main thread with visible
@@ -4282,6 +4276,9 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
                 'prompt_style': self.config.get('default_prompt_style', 'narrative'),
                 'custom_prompt': '',
             }
+
+        if not self._save_new_workspace_before_processing():
+            return
 
         logger.info("CHECKPOINT 7: Starting to scan workspace items for processing")
         # Pre-flight: warn if an MLX model isn't cached yet (a first-time download can
@@ -4765,15 +4762,6 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
 
         videos_to_extract = videos_to_extract or []
 
-        # Require a saved workspace before processing — ensures results land in
-        # ~/Documents/idt rather than auto-saving next to the source images.
-        if not self.workspace_file or is_untitled_workspace(self.workspace_file.stem):
-            self.Raise()
-            if not self._ask_before_choosing_bundle():
-                return
-            if not self._prompt_and_create_bundle("Save Workspace Bundle"):
-                return
-
         # Confirm folder batch before showing options — prevents accidental mass-processing
         n_images = len(to_process)
         n_videos = len(videos_to_extract)
@@ -4812,6 +4800,11 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
                 'prompt_style': self.config.get('default_prompt_style', 'narrative'),
                 'custom_prompt': '',
             }
+
+        # Saved after the options, so their copy choice applies to it (#569). Results
+        # land in the workspace folder rather than next to the source images.
+        if not self._save_new_workspace_before_processing():
+            return
 
         # Checked again: the confirm and options dialogs ran the event loop.
         if self._refuse_if_batch_busy():
@@ -6116,6 +6109,21 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         except RuntimeError:                   # destroyed meanwhile
             pass
         self._focus_current_mode()
+
+    def _save_new_workspace_before_processing(self) -> bool:
+        """Save a workspace that has no bundle yet, asking where, before a batch runs: True
+        when there's a saved bundle to process into, False if the user backed out.
+
+        Called after Processing Options, never before: the bundle's copy mode is set when
+        it is first saved, from that dialog's "Copy original images into the workspace"
+        box. Saving first left the box doing nothing for the workspace (#569)."""
+        if self.workspace_file and not is_untitled_workspace(self.workspace_file.stem):
+            return True
+        # Raise() first: without it the box can open behind the main window.
+        self.Raise()
+        if not self._ask_before_choosing_bundle():
+            return False
+        return bool(self._prompt_and_create_bundle("Save Workspace Bundle"))
 
     def _ask_before_choosing_bundle(self) -> bool:
         """The message before the save window when processing an unsaved workspace: True
