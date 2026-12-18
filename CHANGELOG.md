@@ -12,6 +12,16 @@
 
 ### 🐛 Bug Fixes
 
+**Command-line fixes from the 4.9.0 bug bash**
+- `--workspace ./trip` (or `.\trip`) makes the workspace in the current folder. It used to go under the workspace root, as a bare `trip` does. The same goes for the folder given to `idt download`. A folder on its own, such as `.`, `./` or `~`, is refused with a message; `./` used to crash, and `~` made a workspace beside the home folder (#459).
+- `idt describe -`, reading picture paths from standard input, names the workspace for the folder the pictures share. Pictures in `photos\a` and `photos\ab` used to make a workspace called `a`, and pictures on two drives made it hang. It now also takes `--limit`, which counts pictures still to describe as in folder mode, `--embed` and `--show-descriptions`, which it ignored before. With `--quiet`, the embed summary goes to stderr so the piped output stays tab-separated (#458).
+- `idt watch --quiet` sends each line as soon as a picture is described. Piped to another program, nothing arrived until 8 KB had built up (#461).
+- `idt models` with Ollama not running or not installed says so and how to fix it. It used to say "ollama (0 models available)" (#466).
+- `idt status --all --json` gives each workspace the same fields as `idt status --json`: name, path, total, described, undescribed and sources (#470).
+- A network location that needs a sign-in, or can't be reached, gets an error in words, ending with the Windows error number. `idt show` on one used to print "[WinError 1326] The user name or password is incorrect" (#471).
+- `idt describe` counts missing video frames as frames: "Missing: 2 originals and 3 video frames not found on disk". It used to count every one as a "referenced original" (#473).
+- `idt chat` starts with the default provider when it can chat, rather than always Ollama. When the default can't chat, such as Windows AI or Codex, it says it's using Ollama instead. A reply with no text, such as a thinking model that used the whole `--max-tokens` on thinking, is an error, and `--message` exits 1. `--provider Windows-AI` or `codex` says it can't chat, rather than listing the choices (#472).
+
 **`idt describe --showgui` says which options it can't use (#468)**
 - `--showgui` takes only `--provider`, `--model`, `--prompt`, `--geocode` or `--no-geocode`, `--copy-originals` or `--no-copy-originals`, and `--quiet`. Any other option given with it, such as `--limit`, `--prompt-text`, `--temperature` or `--workspace`, used to be dropped without a word. Now the command stops before ImageDescriber opens, names the options to leave out, and exits with code 2.
 - `--showgui` with `--stdin`, or with `-` as the folder, read picture paths from standard input and described them in the console, ignoring `--showgui`. It now stops the same way.

@@ -615,12 +615,16 @@ class WorkspacePipeline:
         description without reprocessing every previously-described image in a
         shared workspace.
         """
+        yield from self._run_queue(self.items_queue(items, options), options)
+
+    def items_queue(self, items: list[WorkspaceItem], options: RunOptions) -> list[WorkspaceItem]:
+        """The pictures :meth:`run_items` would describe, in order: so a caller can size
+        its progress count before the run (#458 review). Safe to call more than once."""
         queue = list(items) if options.redescribe else [i for i in items if not i.described]
         queue = self.plan_queue(queue, options)
         if options.limit is not None:
             queue = queue[: options.limit]
-
-        yield from self._run_queue(queue, options)
+        return queue
 
     def _run_queue(self, queue: list[WorkspaceItem], options: RunOptions) -> Iterator[WorkspaceEvent]:
         from .logger import open_run_log, close_run_log

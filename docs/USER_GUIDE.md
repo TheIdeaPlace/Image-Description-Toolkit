@@ -360,7 +360,7 @@ Leave these out and IDT uses sensible defaults for the provider and model you pi
 |---|---|---|
 | `--limit N` | Unlimited | Stop after describing N images (useful for testing). N must be 1 or more; leave it out for no limit |
 | `--redescribe` | Off | Re-describe already-described images (adds new description, keeps old ones) |
-| `--workspace NAME\|PATH`, `-w` | `<folder name>.idtw` in the workspace root | The workspace bundle to create or use. A bare name goes under the workspace root; a path, or a name ending in `.idtw`, is used as it is (relative to the current folder) |
+| `--workspace NAME\|PATH`, `-w` | `<folder name>.idtw` in the workspace root | The workspace bundle to create or use. A bare name goes under the workspace root; a path, such as `./name`, or a name ending in `.idtw`, is used as it is (relative to the current folder) |
 | `--copy-originals` / `--no-copy-originals` | Off for a new workspace | Copy the pictures into the workspace, or reference them where they are |
 | `--no-video` | Off | Skip automatic video frame extraction |
 | `--video-interval SECONDS` | 5.0 | Seconds between extracted video frames, 0.5 to 60 |
@@ -460,7 +460,7 @@ idt download <url> [directory] [options]
 | `--provider`, `--model`, `--prompt`, `--prompt-text` | — | AI options (same as `idt describe`) |
 | `--quiet, -q` | Off | Minimal output |
 
-**Where images land:** `idt download` uses the same `.idtw` workspace model as `idt describe` (see [Workspaces (.idtw)](#workspaces-idtw) below) — it never writes into an old-style `.idt` sibling folder. Downloaded images are copied into `<workspace>.idtw/derived/downloads/<page title>-<timestamp>/` and registered as workspace items, so `idt describe`, `idt status`, `idt show`, and the ImageDescriber GUI can all see them. With `[directory]` omitted, the workspace is named after the URL's domain (e.g. `nytimes.com.idtw`) and created under the workspace root (`~/Documents/idt` by default). Running `idt download` against the same site again reuses that same workspace — each run just adds a new timestamped batch — so history accumulates per site instead of scattering across one-off folders. Pass `[directory]` (a bare name or a full path) to target a different or explicitly named workspace, exactly like `idt describe --workspace`. A name with no folder in it goes under the workspace root, and so does one written as `./name`; to put the workspace anywhere else, give a full path.
+**Where images land:** `idt download` uses the same `.idtw` workspace model as `idt describe` (see [Workspaces (.idtw)](#workspaces-idtw) below) — it never writes into an old-style `.idt` sibling folder. Downloaded images are copied into `<workspace>.idtw/derived/downloads/<page title>-<timestamp>/` and registered as workspace items, so `idt describe`, `idt status`, `idt show`, and the ImageDescriber GUI can all see them. With `[directory]` omitted, the workspace is named after the URL's domain (e.g. `nytimes.com.idtw`) and created under the workspace root (`~/Documents/idt` by default). Running `idt download` against the same site again reuses that same workspace — each run just adds a new timestamped batch — so history accumulates per site instead of scattering across one-off folders. Pass `[directory]` (a bare name or a full path) to target a different or explicitly named workspace, exactly like `idt describe --workspace`. A name with no `/` or `\` in it goes under the workspace root. A path, such as `./my-images`, is used as it is, relative to the current folder.
 
 The command captures the original HTML `alt` attribute from each `<img>` tag alongside the downloaded image. By default (`preserve_alt_text` config, on) that alt text is stored two ways: as prompt context, and (when non-trivial — at least 3 characters and containing a space, to filter out bare filenames) as its own description entry, so it shows up in the workspace history alongside the AI-generated description for comparison.
 
@@ -516,7 +516,7 @@ idt video <source> [options]
 
 | Option | Default | Description |
 |---|---|---|
-| `--workspace NAME\|PATH`, `-w` | Named after the folder you give, or for a single video the folder that holds it, in the workspace root | The workspace to extract into. A bare name goes under the workspace root; a path, or a name ending in `.idtw`, is used as it is (relative to the current folder) |
+| `--workspace NAME\|PATH`, `-w` | Named after the folder you give, or for a single video the folder that holds it, in the workspace root | The workspace to extract into. A bare name goes under the workspace root; a path, such as `./name`, or a name ending in `.idtw`, is used as it is (relative to the current folder) |
 
 **Supported video formats:** `.mp4`, `.mov`, `.avi`, `.mkv`, `.m4v`, `.wmv`, `.mts`, `.m2ts`
 
@@ -711,7 +711,7 @@ idt watch <directory> [options]
 | Option | Default | Description |
 |---|---|---|
 | `--interval SECONDS` | 30 | Polling interval, 1 or more |
-| `--workspace NAME\|PATH`, `-w` | Named after the folder, in the workspace root | The workspace to describe into. A bare name goes under the workspace root; a path, or a name ending in `.idtw`, is used as it is (relative to the current folder) |
+| `--workspace NAME\|PATH`, `-w` | Named after the folder, in the workspace root | The workspace to describe into. A bare name goes under the workspace root; a path, such as `./name`, or a name ending in `.idtw`, is used as it is (relative to the current folder) |
 | `--provider`, `--model`, `--prompt`, `--prompt-text` | — | AI options, as for [`idt describe`](#idt-describe--generate-descriptions) |
 | `--ollama-host URL` | `http://127.0.0.1:11434` | The Ollama server address |
 | `--think`, `--no-think`, `--temperature F`, `--max-tokens N` | Automatic | Generation settings, as for `idt describe` |
@@ -782,7 +782,7 @@ idt chat [--provider NAME] [--model ID] [--system TEXT] [--message TEXT]
 | `--model` | Model id. Defaults to the provider's default |
 | `--system TEXT` | System prompt for the conversation |
 | `--attach PATH` | Attach a file to the first message. Repeat for several. HEIC is converted to JPEG |
-| `--message`, `-m` | Send one message and exit instead of going interactive |
+| `--message`, `-m` | Send one message and exit instead of going interactive. Exits 1 if the reply fails or has no text |
 | `--resume ID` | Continue a saved conversation |
 | `--list` | List saved conversations and exit |
 | `--no-save` | Do not write the conversation to disk |
@@ -796,9 +796,9 @@ idt chat [--provider NAME] [--model ID] [--system TEXT] [--message TEXT]
 **Providers for `--provider`**
 
 - `ollama`, `claude` (or `anthropic`), `claude-code`, `openai` or `apple`.
-- The default is `ollama`, even when `idt config` names another default provider.
+- The default is the default provider `idt config` shows, when it can chat; otherwise `ollama`.
 - A resumed conversation keeps its own provider unless you give `--provider`.
-- Windows AI can't chat.
+- Windows AI and Codex can't chat; they only describe pictures, and `idt chat` says so.
 
 **Examples**
 
