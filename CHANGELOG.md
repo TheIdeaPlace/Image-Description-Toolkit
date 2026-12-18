@@ -12,6 +12,11 @@
 
 ### 🐛 Bug Fixes
 
+**`idt describe --showgui` says which options it can't use (#468)**
+- `--showgui` takes only `--provider`, `--model`, `--prompt`, `--geocode` or `--no-geocode`, `--copy-originals` or `--no-copy-originals`, and `--quiet`. Any other option given with it, such as `--limit`, `--prompt-text`, `--temperature` or `--workspace`, used to be dropped without a word. Now the command stops before ImageDescriber opens, names the options to leave out, and exits with code 2.
+- `--showgui` with `--stdin`, or with `-` as the folder, read picture paths from standard input and described them in the console, ignoring `--showgui`. It now stops the same way.
+- `--showgui --provider claude` without `--model`, on a folder not described before, gave ImageDescriber no model, so it used its own default, an Ollama model, and every picture failed. It now passes the model `idt describe` would choose for that provider.
+
 **Costs: prices and keys shared with The Chat Place**
 - Prices now come from one table shared with The Chat Place (app-kit's `theideaplace_appkit.ai.prices`). `idt stats`, ImageDescriber's cost meter and Test Key all use it. IDT's own copy is gone, and so is IDT's weekly price check: app-kit checks the shared table against Anthropic's and OpenAI's pricing pages every week, and a new weekly check opens an issue in IDT when its copy of app-kit falls behind.
 - gpt-5.6-sol is charged OpenAI's list price, $5 per million input tokens and $30 per million output tokens. Its promotional price of $4 and $20 ended on November 29, 2026, and IDT kept using it (#526).

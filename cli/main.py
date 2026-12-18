@@ -382,8 +382,9 @@ def _choose_provider_and_model(args, ws, user_cfg) -> tuple:
     model is used only when it came with the same provider, or IDT knows it as
     one of that provider's; otherwise the provider's own default applies.
     """
-    ws_raw = ws.defaults.provider if ws.has_any_descriptions else ""
-    ws_model = ws.defaults.model if ws.has_any_descriptions else ""
+    described = ws is not None and ws.has_any_descriptions   # None: no workspace yet
+    ws_raw = ws.defaults.provider if described else ""
+    ws_model = ws.defaults.model if described else ""
     ws_provider = _cli_provider(ws_raw)
     cfg_provider = _cli_provider(user_cfg.default_provider)
     provider_set_here = "default_provider" in user_cfg.user_set
@@ -769,7 +770,8 @@ def _showgui_choices(source: Path, args):
     was typed, so ImageDescriber fell back to its own default model, which may not be
     installed: "model 'minicpm-v4.6' not found" in 4.9.2 acceptance testing. The same
     rules as plain describe are used here, so the two can't differ. Without a described
-    workspace, ImageDescriber's own defaults apply, as before.
+    workspace, ImageDescriber's own defaults apply, except that a --provider given without
+    --model gets the model plain describe would choose for it.
     """
     from idt_core.config import UserConfig
     from idt_core.providers.registry import runs_on_command_line
@@ -778,6 +780,13 @@ def _showgui_choices(source: Path, args):
     user_cfg = UserConfig.load()
     ws = Workspace.for_source(user_cfg.workspace_root_path(), source)
     if ws is None or not ws.has_any_descriptions:
+        if getattr(args, "provider", None) and not getattr(args, "model", None):
+            # A provider with no model: ImageDescriber would pair it with its own
+            # default model, an Ollama one, so `--provider claude` sent an Ollama
+            # name to Claude (#468). The model plain describe would use instead.
+            chosen = argparse.Namespace(**vars(args))
+            chosen.provider, chosen.model = _choose_provider_and_model(args, None, user_cfg)
+            return chosen
         return args
     if not getattr(args, "provider", None) and not runs_on_command_line(ws.defaults.provider):
         # An earlier 4.9 ImageDescriber recorded MLX, which only ImageDescriber runs: let
@@ -791,6 +800,44 @@ def _showgui_choices(source: Path, args):
         chosen.prompt = _resolve_prompt(args, ws.defaults, chosen.provider)[0] or None
     chosen.geocode = _resolve_geocode(args, ws)
     return chosen
+
+
+#: describe's options ImageDescriber can't be given, as (flag, given?) pairs:
+#: --showgui used to drop them without a word (#468). Each "given?" compares
+#: with the option's default in build_parser, so a test there keeps the two
+#: in step.
+_SHOWGUI_REFUSED = (
+    ("--workspace", lambda a: a.workspace is not None),
+    ("--stdin", lambda a: a.stdin or a.source == "-"),
+    ("--project", lambda a: a.project is not None),
+    ("--ollama-host", lambda a: a.ollama_host != "http://127.0.0.1:11434"),
+    ("--think", lambda a: a.thinking == "on"),
+    ("--no-think", lambda a: a.thinking == "off"),
+    ("--temperature", lambda a: a.temperature is not None),
+    ("--max-tokens", lambda a: a.max_tokens is not None),
+    ("--prompt-text", lambda a: a.prompt_text is not None),
+    ("--no-metadata", lambda a: a.extract_metadata is False),
+    ("--redescribe", lambda a: a.redescribe),
+    ("--limit", lambda a: a.limit is not None),
+    ("--embed", lambda a: a.embed),
+    ("--no-video", lambda a: a.no_video),
+    ("--video-interval", lambda a: a.video_interval != 5.0),
+    ("--no-export", lambda a: a.no_export),
+    ("--show-descriptions", lambda a: a.show_descriptions),
+)
+
+
+def _showgui_refused_options(args) -> list:
+    """The options given with --showgui that ImageDescriber can't be passed."""
+    return [flag for flag, given in _SHOWGUI_REFUSED if given(args)]
+
+
+def _and_list(items) -> str:
+    """"a", "a and b", "a, b and c"."""
+    items = list(items)
+    if len(items) <= 1:
+        return "".join(items)
+    return ", ".join(items[:-1]) + " and " + items[-1]
 
 
 def _launch_gui_describe(source: Path, args) -> None:
@@ -866,6 +913,16 @@ def cmd_describe(args):
     from idt_core.pipeline import WorkspacePipeline, RunOptions
     from idt_core.progress import Progress
     from idt_core.config import UserConfig
+
+    if getattr(args, "showgui", False):
+        refused = _showgui_refused_options(args)
+        if refused:
+            print(f"Error: --showgui can't use {_and_list(refused)}. "
+                  "It takes only --provider, --model, --prompt, --geocode or "
+                  "--no-geocode, --copy-originals or --no-copy-originals, and "
+                  "--quiet.\n"
+                  "Leave the others out, or run without --showgui.", file=sys.stderr)
+            sys.exit(EXIT_USAGE)
 
     stdin_mode = getattr(args, "stdin", False) or args.source == "-"
     if stdin_mode:
@@ -3416,7 +3473,9 @@ Supported providers:
     p_desc.add_argument("--showgui", action="store_true",
                         help="Run this describe in the ImageDescriber GUI instead of the console: "
                              "the GUI opens on the directory, starts the batch, and shows live "
-                             "progress. Closing the GUI ends the command.")
+                             "progress. Closing the GUI ends the command. Takes only "
+                             "--provider, --model, --prompt, --geocode/--no-geocode, "
+                             "--copy-originals/--no-copy-originals and --quiet with it.")
     p_desc.add_argument("--show-descriptions", action="store_true", dest="show_descriptions",
                         help="Print each description to the screen as it is generated")
     p_desc.add_argument("--quiet", "-q", action="store_true",
