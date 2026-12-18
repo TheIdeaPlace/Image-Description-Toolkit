@@ -2296,6 +2296,7 @@ def cmd_combine(args):
     import csv
     from idt_core.description_text import strip_usage_line
     from idt_core.project import Project
+    from idt_core.providers.registry import stored_name
     from idt_core.workspace import Workspace
 
     root = Path(args.directory).resolve()
@@ -2312,7 +2313,7 @@ def cmd_combine(args):
             "workspace": str(container),
             "description": strip_usage_line(desc.text),
             "model": desc.model,
-            "provider": desc.provider,
+            "provider": stored_name(desc.provider),   # one name per provider (#464)
             "prompt_name": desc.prompt_name,
             "timestamp": _desc_when(desc),
             "metadata_context": desc.metadata_context or "",

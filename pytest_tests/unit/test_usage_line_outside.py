@@ -159,10 +159,14 @@ class TestWorkspaceExports:
         from idt_core.exporter import export_workspace_csv
         with open(export_workspace_csv(ws), encoding="utf-8", newline="") as f:
             rows = list(csv.DictReader(f))
-        assert len(rows) == 2
+        assert len(rows) == 4, "every description, as the text and HTML reports (#464)"
         for row in rows:
             _no_usage(row["description"])
+        active = [r for r in rows if r["active"] == "yes"]
+        assert len(active) == 2
+        for row in active:
             assert row["description"].startswith(BODY)
+        assert sum(r["description"] == "Older one." for r in rows) == 2
 
     def test_txt(self, ws):
         from idt_core.exporter import export_workspace_txt

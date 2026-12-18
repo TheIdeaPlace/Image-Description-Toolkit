@@ -312,6 +312,12 @@ def source_relative_subfolder(file_path, source_root) -> Optional[str]:
 # ImageDescription). See design doc §4.1.                                       #
 # --------------------------------------------------------------------------- #
 
+def _stored_provider_name(name: str) -> str:
+    from .providers.registry import stored_name
+
+    return stored_name(name)
+
+
 @dataclass
 class WorkspaceDescription:
     id: str
@@ -341,7 +347,9 @@ class WorkspaceDescription:
             # Some models open their answer with a line break; stored as is, the
             # editor and reports started with a blank line (#424).
             text=tidy_description_text(text),
-            provider=provider,
+            # The registry's name: the command line said "anthropic" where
+            # ImageDescriber said "claude" for the same provider (#464).
+            provider=_stored_provider_name(provider),
             model=model,
             prompt_name=prompt_name,
             prompt_text=prompt_text,

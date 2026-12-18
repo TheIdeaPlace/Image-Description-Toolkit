@@ -341,6 +341,14 @@ def display_name(provider_name: str) -> str:
     return caps.display_name or (provider_name or "").strip().title()
 
 
+def stored_name(provider_name: str) -> str:
+    """The one name a provider is recorded and exported under: the registry's
+    ("anthropic" -> "claude"), so the command line and ImageDescriber agree
+    (#464). An unregistered name comes back as it was, trimmed."""
+    caps = capabilities_for(provider_name)
+    return caps.provider if caps is not _UNKNOWN else (provider_name or "").strip()
+
+
 #: How a provider is written where a person types it (``--provider``). Keys are
 #: lowercase, which reads fine for "claude-code" but not "windows-ai": a screen
 #: reader says the lowercase "ai" as a word. Every spelling is accepted on the way
