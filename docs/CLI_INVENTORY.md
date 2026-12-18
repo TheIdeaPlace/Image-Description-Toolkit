@@ -146,7 +146,7 @@ This fires on every command including `idt models`, `idt prompts`, `idt config`.
 | `describe --workspace NAME` | Code-inspected | ✅ PASS (by inspection) | Uses named workspace |
 | `status <workspace.idtw>` | `idt status 09.idtw` | ✅ PASS | Shows 222/1804, sources, commands run |
 | `status <source-dir>` | `idt status test_cli` | ✅ PASS | Finds sibling `.idtw` via mirror lookup |
-| `status --all <dir>` | `idt status ~/Documents/idt --all` | ✅ PASS | Lists all workspaces: 01.idtw 100%, 09.idtw 12% |
+| `status --all <dir>` | `idt status ~/Documents/idt --all` | ✅ PASS | Lists all workspaces: 01 100%, 09 12% |
 | `status --json` | Code-inspected | ✅ PASS (by inspection) | JSON output |
 | `show <workspace.idtw>` | `idt show 09.idtw` | ✅ PASS | Prints all described images with model/context/text |
 | `show <source-dir>` | `idt show test_cli/` | ⚠️ PARTIAL | Works but some descriptions trigger charmap Unicode error (see Bugs) |

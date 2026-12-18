@@ -101,6 +101,13 @@ def test_common_ancestor_of_pictures_in_one_folder(tmp_path):
     assert got == tmp_path / "a"
 
 
+@pytest.mark.skipif(os.name != "nt", reason="UNC paths are Windows-only")
+def test_common_ancestor_on_a_share_ignores_case():
+    got = cli_main._common_ancestor([Path(r"\\NAS\Photos\2026\a.jpg"),
+                                     Path(r"\\nas\photos\2026\b\c.jpg")])
+    assert str(got).lower() == r"\\nas\photos\2026"
+
+
 @pytest.mark.skipif(os.name != "nt", reason="drive letters are Windows-only")
 def test_common_ancestor_across_drives_uses_the_first_folder():
     """It used to climb from C:\\ to C:\\ for ever."""
@@ -117,12 +124,40 @@ def test_stdin_workspace_is_named_for_the_shared_folder(tmp_path, idt_home, monk
 
 
 def test_stdin_mode_takes_limit(tmp_path, idt_home, monkeypatch):
+    """--limit counts pictures still to describe, as in folder mode: a second run
+    with the same pipe describes the next ones."""
+    from idt_core.workspace import Workspace
     pics = [_jpeg(tmp_path / "in" / f"{n}.jpg") for n in "abc"]
     _stdin(monkeypatch, pics)
     assert run_idt(monkeypatch, "describe", "-", "--limit", "2", *DESCRIBE) == 0
-    from idt_core.workspace import Workspace
-    ws = Workspace.open(idt_home / "in.idtw")
-    assert ws.status()["total"] == 2
+    st = Workspace.open(idt_home / "in.idtw").status()
+    assert (st["total"], st["described"]) == (3, 2)
+
+    _stdin(monkeypatch, pics)
+    assert run_idt(monkeypatch, "describe", "-", "--limit", "2", *DESCRIBE) == 0
+    st = Workspace.open(idt_home / "in.idtw").status()
+    assert (st["total"], st["described"]) == (3, 3)
+
+
+def test_stdin_limit_names_the_workspace_from_every_path(tmp_path, idt_home, monkeypatch):
+    p = tmp_path / "p"
+    _stdin(monkeypatch, [_jpeg(p / "a" / "1.jpg"), _jpeg(p / "a" / "2.jpg"),
+                         _jpeg(p / "b" / "3.jpg")])
+    assert run_idt(monkeypatch, "describe", "-", "--limit", "2", *DESCRIBE) == 0
+    assert (idt_home / "p.idtw").is_dir()
+    assert not (idt_home / "a.idtw").exists()
+
+
+def test_stdin_quiet_embed_keeps_stdout_tab_separated(tmp_path, idt_home, monkeypatch,
+                                                      capsys):
+    """The embed summary goes to stderr, so a pipe gets only path<TAB>description."""
+    _stdin(monkeypatch, [_jpeg(tmp_path / "in" / "a.jpg")])
+    rc = run_idt(monkeypatch, "describe", "-", "--quiet", "--embed", *DESCRIBE)
+    captured = capsys.readouterr()
+    assert rc == 0
+    lines = [ln for ln in captured.out.splitlines() if ln]
+    assert lines and all(ln.count("\t") == 1 for ln in lines), captured.out
+    assert "Embedded 1 image." in captured.err
 
 
 def test_stdin_mode_shows_descriptions(tmp_path, idt_home, monkeypatch, capsys):
@@ -148,6 +183,7 @@ def test_stdin_mode_embeds(tmp_path, idt_home, monkeypatch):
     ("trip", True), ("my trip", True),
     ("./trip", False), (".\\trip", False), ("sub/trip", False), ("sub\\trip", False),
     ("~/trip", False), ("~", False), ("trip.idtw", False),
+    ("D:trip", False), ("D:\\trip", False), ("my.trip", True), ("trip.", True),
 ])
 def test_bare_name_is_what_was_typed(typed, bare):
     assert cli_main._is_bare_workspace_name(typed) is bare
@@ -160,6 +196,18 @@ def test_dot_relative_workspace_lands_in_the_current_folder(typed, tmp_path, idt
     ws = cli_main._open_or_create_workspace(tmp_path, typed)
     assert ws.path.resolve().parent == tmp_path.resolve()
     assert not idt_home.joinpath("relws.idtw").exists()
+
+
+@pytest.mark.parametrize("typed", ["./", ".", "..", "~", "~/"])
+def test_a_folder_is_refused_as_a_workspace_name(typed, tmp_path, idt_home, monkeypatch,
+                                                  capsys):
+    """"./" used to crash with "has an empty name"; "~" made <home>.idtw beside the
+    home folder."""
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        cli_main._open_or_create_workspace(tmp_path, typed)
+    assert exc.value.code == 2
+    assert "is a folder, not a workspace name" in capsys.readouterr().err
 
 
 def test_bare_name_still_goes_under_the_workspace_root(tmp_path, idt_home):
@@ -229,6 +277,7 @@ def test_models_says_ollama_is_not_running(monkeypatch, capsys):
         return []
 
     monkeypatch.setattr(ollama_mod.OllamaProvider, "list_models", refuse)
+    monkeypatch.delenv("OLLAMA_HOST", raising=False)
     assert run_idt(monkeypatch, "models", "--provider", "ollama",
                    "--ollama-host", "http://127.0.0.1:59999") == 0
     out = capsys.readouterr().out
@@ -297,12 +346,21 @@ def _winerror(code, filename=r"\\nas\photos"):
 
 def test_sign_in_error_is_in_words():
     words = cli_main._error_words(_winerror(1326))
-    assert "WinError" not in words and "raw Windows words" not in words
+    assert "WinError" not in words
     assert words.startswith(r"Windows needs a user name and password for \\nas\photos.")
+    assert words.endswith("(Windows error 1326: raw Windows words)")
+
+
+def test_another_user_name_is_its_own_message():
+    words = cli_main._error_words(_winerror(1219))
+    assert "already connected" in words and "sign in" not in words
+    assert words.endswith("(Windows error 1219: raw Windows words)")
 
 
 def test_unreachable_error_is_in_words():
-    assert cli_main._error_words(_winerror(53)).startswith(r"can't reach \\nas\photos.")
+    words = cli_main._error_words(_winerror(67))
+    assert words.startswith(r"can't reach \\nas\photos. Check the name,")
+    assert words.endswith("(Windows error 67: raw Windows words)")
 
 
 def test_unnamed_location_still_reads():

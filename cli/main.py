@@ -639,13 +639,25 @@ def _is_bare_workspace_name(workspace_arg: str) -> bool:
 
     if BUNDLE_EXT in workspace_arg or workspace_arg.startswith("~"):
         return False
+    if workspace_arg in (".", ".."):
+        return False                                   # a folder, refused below
+    if len(workspace_arg) > 1 and workspace_arg[1] == ":":
+        return False                                   # a drive: D:trip, D:\\trip
     return not any(sep in workspace_arg for sep in ("/", "\\"))
 
 
 def _workspace_arg_path(workspace_arg: str, cfg) -> Path:
     if _is_bare_workspace_name(workspace_arg):
         return cfg.workspace_root_path() / workspace_arg
-    return Path(workspace_arg).expanduser()
+    path = Path(workspace_arg).expanduser()
+    # ".", "./", "~" or a drive root names a folder, not a workspace in it: a
+    # workspace there would be made beside it, as "<home>.idtw" (#459 review).
+    if path.name in ("", ".", "..") or path.resolve() == Path.home().resolve():
+        print(f"Error: {workspace_arg!r} is a folder, not a workspace name. Give a name "
+              f"for the workspace, such as {str(Path(workspace_arg) / 'trip')!r}.",
+              file=sys.stderr)
+        sys.exit(EXIT_USAGE)
+    return path
 
 
 def _open_or_create_workspace(source: Path, workspace_arg: Optional[str]):
@@ -1484,8 +1496,6 @@ def _cmd_describe_stdin(args):
     paths = [p for p in paths if p.exists()]
     if not paths:
         sys.exit(EXIT_FAILED)
-    if getattr(args, "limit", None):
-        paths = paths[: args.limit]
 
     source = Path(getattr(args, "project", None) or "").resolve() if getattr(args, "project", None) else _common_ancestor(paths)
     ws = _open_or_create_workspace(source, getattr(args, "workspace", None))
@@ -1517,10 +1527,13 @@ def _cmd_describe_stdin(args):
     ws.record_prompt(provider_name, prompt_name)
     ws.save_manifest()
 
+    # --limit counts pictures still to describe, as in folder mode: every path is
+    # added and names the workspace, and run_items cuts the queue (#458 review).
     options = RunOptions(
         prompt_name=prompt_name,
         prompt_text=prompt_text,
         redescribe=args.redescribe,
+        limit=getattr(args, "limit", None),
         extract_metadata=args.extract_metadata,
         geocode=args.geocode,
     )
@@ -1554,8 +1567,10 @@ def _cmd_describe_stdin(args):
         ws.save_manifest()
 
     if getattr(args, "embed", False) and described > 0:
-        print(file=sys.stderr if args.quiet else sys.stdout)
-        _do_embed_workspace(ws, force=False, dry_run=False, quiet=args.quiet)
+        # With --quiet, stdout carries only the tab-separated lines.
+        out = sys.stderr if args.quiet else sys.stdout
+        print(file=out)
+        _do_embed_workspace(ws, force=False, dry_run=False, quiet=args.quiet, out=out)
 
     # A path piped in that doesn't exist was asked for and not described, so it
     # counts as a failure (unlike a folder run's missing originals, which the
@@ -2155,7 +2170,7 @@ def _print_item(item, args):
 # embed                                                                #
 # ------------------------------------------------------------------ #
 
-def _do_embed_workspace(ws, force: bool, dry_run: bool, quiet: bool) -> None:
+def _do_embed_workspace(ws, force: bool, dry_run: bool, quiet: bool, out=None) -> None:
     """Embed each described image's active description into a copy in <bundle>/embedded/."""
     from datetime import datetime, timezone
     from idt_core.embedder import embed_image_file
@@ -2194,13 +2209,14 @@ def _do_embed_workspace(ws, force: bool, dry_run: bool, quiet: bool) -> None:
         except Exception as exc:
             errors.append(f"{item.display_name}: {exc}")
 
+    out = out or sys.stdout
     verb = "Would embed" if dry_run else "Embedded"
-    print(f"{verb} {n} image{'s' if n != 1 else ''}.", end="")
+    print(f"{verb} {n} image{'s' if n != 1 else ''}.", end="", file=out)
     if errors:
-        print(f"  {len(errors)} error(s).", end="")
-    print()
+        print(f"  {len(errors)} error(s).", end="", file=out)
+    print(file=out)
     if not dry_run and not quiet and n > 0:
-        print(f"Embedded copies: {out_dir}")
+        print(f"Embedded copies: {out_dir}", file=out)
 
 
 def cmd_embed(args):
@@ -2512,7 +2528,8 @@ def cmd_models(args):
             results["ollama"] = {"status": "ok", "models": models}
         except ConnectionError:
             # The client's ConnectionError: nothing answered at the host (#466).
-            host = args.ollama_host or "http://127.0.0.1:11434"
+            from idt_core.providers.ollama import _resolve_host
+            host = _resolve_host(args.ollama_host)
             results["ollama"] = {
                 "status": "unavailable", "models": [],
                 "error": f"not running at {host}. Start Ollama, or install it from "
@@ -4026,8 +4043,10 @@ def _show_provider_warnings() -> None:
 
 
 #: Windows errors for a network location that wants a sign-in first.
-_WINERROR_SIGN_IN = {86, 1219, 1244, 1326}
-#: Windows errors for a network location that can't be reached at all.
+_WINERROR_SIGN_IN = {86, 1244, 1326}
+#: Already connected to that server under another user name.
+_WINERROR_OTHER_USER = 1219
+#: Windows errors for a network location that can't be reached, or is misnamed.
 _WINERROR_UNREACHABLE = {53, 59, 64, 67, 121, 1222, 1231, 1232}
 
 
@@ -4036,14 +4055,23 @@ def _error_words(exc: BaseException) -> str:
     or can't be reached says so in words, not as Windows' raw "[WinError 1326]
     The user name or password is incorrect" (#471). Anything else is as before."""
     code = getattr(exc, "winerror", None) if isinstance(exc, OSError) else None
-    if code in _WINERROR_SIGN_IN or code in _WINERROR_UNREACHABLE:
-        where = exc.filename or "that network location"
-        if code in _WINERROR_SIGN_IN:
-            return (f"Windows needs a user name and password for {where}. Open it in "
-                    "File Explorer and sign in, then try again.")
-        return (f"can't reach {where}. Check that the computer or drive it's on is "
-                "turned on and connected, then try again.")
-    return str(exc)
+    known = _WINERROR_SIGN_IN | _WINERROR_UNREACHABLE | {_WINERROR_OTHER_USER}
+    if code not in known:
+        return str(exc)
+    where = exc.filename or "that network location"
+    # The code and Windows' own words stay at the end: they're what gets searched for.
+    raw = f"(Windows error {code}: {(exc.strerror or '').strip().rstrip('.')})"
+    if code in _WINERROR_SIGN_IN:
+        words = (f"Windows needs a user name and password for {where}. Open it in "
+                 "File Explorer and sign in, then try again.")
+    elif code == _WINERROR_OTHER_USER:
+        words = (f"Windows is already connected to the server for {where} under another "
+                 "user name. Disconnect that connection, or use the same user name, "
+                 "then try again.")
+    else:
+        words = (f"can't reach {where}. Check the name, and that the computer or drive "
+                 "it's on is turned on and connected, then try again.")
+    return f"{words} {raw}"
 
 
 def main():
