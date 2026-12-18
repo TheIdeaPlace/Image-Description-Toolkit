@@ -167,6 +167,15 @@ class MetadataExtractor:
                     for tag_id, value in raw_exif.items():
                         tag = TAGS.get(tag_id, tag_id)
                         exif[tag] = value
+                    # DateTimeOriginal and DateTimeDigitized live in the Exif
+                    # sub-IFD, which getexif() doesn't include: read without it,
+                    # a camera photo fell back to IFD0's DateTime, which an
+                    # editor rewrites on save, or to the file's time.
+                    try:
+                        for tid, val in raw_exif.get_ifd(0x8769).items():
+                            exif.setdefault(TAGS.get(tid, tid), val)
+                    except (KeyError, AttributeError):
+                        pass
                     # GPS lives in a sub-IFD
                     try:
                         gps_ifd = raw_exif.get_ifd(0x8825)

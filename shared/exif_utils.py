@@ -71,6 +71,13 @@ def extract_exif_datetime(image_path: Union[str, Path]) -> Optional[datetime]:
                 for tag_id, value in exif_data.items():
                     tag = TAGS.get(tag_id, tag_id)
                     exif_dict[tag] = value
+                # DateTimeOriginal and DateTimeDigitized are in the Exif
+                # sub-IFD, which getexif() leaves out (as idt_core/metadata.py).
+                try:
+                    for tag_id, value in exif_data.get_ifd(0x8769).items():
+                        exif_dict.setdefault(TAGS.get(tag_id, tag_id), value)
+                except (KeyError, AttributeError):
+                    pass
                 
                 # Try datetime fields in priority order
                 datetime_fields = ['DateTimeOriginal', 'DateTimeDigitized', 'DateTime']
