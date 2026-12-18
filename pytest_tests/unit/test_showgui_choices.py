@@ -342,3 +342,111 @@ def test_the_command_line_takes_no_geocode():
 def test_one_space_before_the_first_word_is_dropped(raw, tidy):
     from idt_core.workspace import tidy_description_text
     assert tidy_description_text(raw) == tidy
+
+
+# --------------------------------------------------------------------------- #
+# Options ImageDescriber can't be given are refused, not dropped (#468)        #
+# --------------------------------------------------------------------------- #
+
+_REFUSED_CASES = [
+    (["--workspace", "Other"], "--workspace"),
+    (["--stdin"], "--stdin"),
+    (["--project", "x"], "--project"),
+    (["--ollama-host", "http://box:11434"], "--ollama-host"),
+    (["--think"], "--think"),
+    (["--no-think"], "--no-think"),
+    (["--temperature", "0.2"], "--temperature"),
+    (["--max-tokens", "300"], "--max-tokens"),
+    (["--prompt-text", "Say what's there."], "--prompt-text"),
+    (["--no-metadata"], "--no-metadata"),
+    (["--redescribe"], "--redescribe"),
+    (["--limit", "2"], "--limit"),
+    (["--embed"], "--embed"),
+    (["--no-video"], "--no-video"),
+    (["--video-interval", "2"], "--video-interval"),
+    (["--no-export"], "--no-export"),
+    (["--show-descriptions"], "--show-descriptions"),
+]
+
+
+def _parse(*extra, source="Trip"):
+    return cli_main.build_parser().parse_args(["describe", source, "--showgui", *extra])
+
+
+def test_every_refused_option_is_a_describe_option():
+    """The table names real flags, so a renamed option can't slip through."""
+    flags = {s for a in cli_main.build_parser()._subparsers._group_actions[0]
+             .choices["describe"]._actions for s in a.option_strings}
+    assert {flag for flag, _given in cli_main._SHOWGUI_REFUSED} <= flags
+
+
+def test_defaults_refuse_nothing():
+    assert cli_main._showgui_refused_options(_parse()) == []
+
+
+def test_what_imagedescriber_takes_is_not_refused():
+    args = _parse("--provider", "claude", "--model", "claude-fable-5-2", "--prompt",
+                  "narrative", "--no-geocode", "--copy-originals", "--quiet")
+    assert cli_main._showgui_refused_options(args) == []
+
+
+@pytest.mark.parametrize("extra,flag", _REFUSED_CASES, ids=[f for _e, f in _REFUSED_CASES])
+def test_each_option_is_refused(extra, flag):
+    assert cli_main._showgui_refused_options(_parse(*extra)) == [flag]
+
+
+def test_stdin_by_dash_is_refused():
+    assert cli_main._showgui_refused_options(_parse(source="-")) == ["--stdin"]
+
+
+def test_the_run_stops_with_a_usage_error_before_anything_opens(trip, monkeypatch, capsys):
+    launched = []
+    monkeypatch.setattr(cli_main, "_launch_gui_describe", lambda *a: launched.append(a))
+    monkeypatch.setattr(cli_main, "_cmd_describe_stdin", lambda *a: launched.append(a))
+    args = _parse("--limit", "2", "--embed", "--temperature", "0", source=str(trip))
+    with pytest.raises(SystemExit) as stop:
+        cli_main.cmd_describe(args)
+    assert stop.value.code == cli_main.EXIT_USAGE
+    assert launched == []
+    err = capsys.readouterr().err
+    assert "--showgui can't use --temperature, --limit and --embed." in err
+    assert "run without --showgui" in err
+
+
+def test_showgui_with_stdin_no_longer_reads_stdin(monkeypatch, capsys):
+    read = []
+    monkeypatch.setattr(cli_main, "_cmd_describe_stdin", lambda *a: read.append(a))
+    with pytest.raises(SystemExit):
+        cli_main.cmd_describe(_parse(source="-"))
+    assert read == []
+
+
+@pytest.mark.parametrize("items,text", [([], ""), (["a"], "a"), (["a", "b"], "a and b"),
+                                        (["a", "b", "c"], "a, b and c")])
+def test_and_list(items, text):
+    assert cli_main._and_list(items) == text
+
+
+def test_every_describe_option_is_passed_refused_or_harmless():
+    """A new describe option has to be put somewhere, or --showgui would drop it
+    without a word again (#468)."""
+    desc = cli_main.build_parser()._subparsers._group_actions[0].choices["describe"]
+    by_flag = {s: a.dest for a in desc._actions for s in a.option_strings}
+    refused = {by_flag[flag] for flag, _given in cli_main._SHOWGUI_REFUSED}
+    passed = {"provider", "model", "prompt", "geocode", "copy_originals"}  # _launch_gui_describe
+    harmless = {"help", "source", "showgui", "quiet"}
+    unplaced = {a.dest for a in desc._actions} - refused - passed - harmless
+    assert not unplaced, f"--showgui neither passes nor refuses: {sorted(unplaced)}"
+
+
+def test_a_provider_without_a_model_gets_that_providers_model(root, trip):
+    """No described workspace: ImageDescriber would pair --provider openai with its
+    own default model, an Ollama one (#468)."""
+    chosen = cli_main._showgui_choices(trip, _args(provider="openai"))
+    assert chosen.provider == "openai"
+    assert chosen.model and chosen.model != "minicpm-v4.6"
+
+
+def test_a_typed_model_without_a_workspace_is_left_alone(root, trip):
+    args = _args(provider="openai", model="gpt-6-luna")
+    assert cli_main._showgui_choices(trip, args) is args

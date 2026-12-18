@@ -141,9 +141,15 @@ Both cases go through one helper so callers do not special-case frozen vs dev.
 | `--provider` | `--provider` | AI provider for the auto-started run |
 | `--model` | `--model` | model name |
 | `--prompt` | `--prompt` | prompt name/style |
-| `--geocode` | `--geocode` | enable GPS→place enrichment |
-| `--copy-originals` | `--copy-originals` | copy vs reference for the workspace |
+| `--geocode` / `--no-geocode` | `--geocode` / `--no-geocode` | GPS→place enrichment on or off; neither leaves ImageDescriber's own setting |
+| `--copy-originals` / `--no-copy-originals` | `--copy-originals` / `--no-copy-originals` | copy vs reference for the workspace |
 | (implicit) | `--autostart` | begin the batch immediately on load |
+
+Any other describe option with `--showgui` (`--limit`, `--prompt-text`,
+`--temperature`, `--workspace`, `--stdin` and the rest) is refused with exit
+code 2 before the GUI opens, naming the options to leave out (#468); the list
+is `_SHOWGUI_REFUSED` in `cli/main.py`. `--quiet` only quiets the CLI's own
+"Launching" line. Carrying those options into the GUI's batch is #534.
 
 The GUI already parses a positional `path`; Move 1 adds `--autostart` plus the
 option pass-through, and wires "after the frame is ready, if `--autostart`, run
