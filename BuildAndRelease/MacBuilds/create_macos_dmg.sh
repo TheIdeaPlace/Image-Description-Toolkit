@@ -202,7 +202,7 @@ USING THE CLI FROM ANY DIRECTORY (OPTIONAL):
   1. Open the IDT folder in Applications
   2. Run INSTALL_CLI_TO_PATH.sh (it will ask for your password)
   
-  This creates a link from /usr/local/bin/idt to ~/Applications/IDT/idt
+  This copies idt to /usr/local/bin. Run it again after installing a new version.
 
 WHAT'S INCLUDED IN THE IDT FOLDER:
 

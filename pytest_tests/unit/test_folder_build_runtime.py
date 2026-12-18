@@ -180,3 +180,69 @@ def test_package_all_refuses_an_app_without_its_lib_folder(tmp_path):
     proc = _run(win)
     assert proc.returncode == 1
     assert "idtchat-lib" in proc.stdout
+
+
+# --------------------------------------------------------------------------- #
+# --showgui on a Mac, with idt copied or linked onto the PATH (#201)          #
+# --------------------------------------------------------------------------- #
+
+def _mac_app(root):
+    app_bin = root / "IDT" / "ImageDescriber.app" / "Contents" / "MacOS" / "ImageDescriber"
+    app_bin.parent.mkdir(parents=True)
+    app_bin.write_bytes(b"")
+    return app_bin
+
+
+@pytest.mark.parametrize("which", [0, 1])
+def test_showgui_finds_the_app_from_a_copied_idt_on_a_mac(tmp_path, monkeypatch, which):
+    """INSTALL_CLI_TO_PATH.sh copies idt to /usr/local/bin, away from the app."""
+    from cli import main as cli_main
+    roots = (tmp_path / "Applications", tmp_path / "home" / "Applications")
+    app_bin = _mac_app(roots[which])
+    bin_dir = tmp_path / "usr" / "local" / "bin"
+    bin_dir.mkdir(parents=True)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(sys, "executable", str(bin_dir / "idt"))
+    monkeypatch.setattr(cli_main, "_mac_app_roots", lambda: roots)
+    assert cli_main._resolve_gui_launch() == [str(app_bin)]
+
+
+def test_showgui_mac_lookup_is_mac_only(tmp_path, monkeypatch):
+    from cli import main as cli_main
+    roots = (tmp_path / "Applications",)
+    _mac_app(roots[0])
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "bin" / "idt.exe"))
+    monkeypatch.setattr(cli_main, "_mac_app_roots", lambda: roots)
+    assert cli_main._resolve_gui_launch() is None
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need admin rights on Windows")
+def test_showgui_follows_a_symlinked_idt(tmp_path, monkeypatch):
+    from cli import main as cli_main
+    ide = tmp_path / "IDT"
+    app_bin = ide / "ImageDescriber.app" / "Contents" / "MacOS" / "ImageDescriber"
+    app_bin.parent.mkdir(parents=True)
+    app_bin.write_bytes(b"")
+    (ide / "idt").write_bytes(b"")
+    link_dir = tmp_path / "bin"
+    link_dir.mkdir()
+    (link_dir / "idt").symlink_to(ide / "idt")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(link_dir / "idt"))
+    monkeypatch.setattr(cli_main, "_mac_app_roots", lambda: ())
+    assert cli_main._resolve_gui_launch() == [str(app_bin)]
+
+
+def test_showgui_without_the_app_says_what_to_install(tmp_path, monkeypatch, capsys):
+    from cli import main as cli_main
+    monkeypatch.setattr(cli_main, "_resolve_gui_launch", lambda: None)
+    src = tmp_path / "pics"
+    src.mkdir()
+    args = cli_main.build_parser().parse_args(["describe", str(src), "--showgui"])
+    with pytest.raises(SystemExit) as exc:
+        cli_main.cmd_describe(args)
+    assert exc.value.code == 1
+    assert "Install the full Image Description Toolkit" in capsys.readouterr().err

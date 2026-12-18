@@ -754,6 +754,11 @@ def _find_workspace(arg: str):
 # describe                                                             #
 # ------------------------------------------------------------------ #
 
+def _mac_app_roots() -> tuple:
+    """Where a Mac keeps apps: the shared Applications folder, then the user's."""
+    return (Path("/Applications"), Path.home() / "Applications")
+
+
 def _resolve_gui_launch() -> Optional[list]:
     """Return the command prefix that launches the ImageDescriber GUI, or None.
 
@@ -761,19 +766,37 @@ def _resolve_gui_launch() -> Optional[list]:
     app bundle. Development: the GUI script run with the current interpreter.
     """
     if getattr(sys, "frozen", False):
-        exe_dir = Path(sys.executable).parent
-        candidates = [exe_dir / "ImageDescriber.exe", exe_dir / "ImageDescriber"]
-        # The standalone Windows zips unzip to separate folders (idt\ and
-        # ImageDescriber\), so also look inside an ImageDescriber folder
-        # beside or within idt's.
-        for folder in (exe_dir.parent / "ImageDescriber", exe_dir / "ImageDescriber"):
-            candidates.append(folder / "ImageDescriber.exe")
-        for cand in candidates:
-            if cand.is_file():   # is_file: "ImageDescriber" may be that folder
-                return [str(cand)]
-        app_bin = exe_dir / "ImageDescriber.app" / "Contents" / "MacOS" / "ImageDescriber"
-        if app_bin.exists():
-            return [str(app_bin)]
+        exe = Path(sys.executable)
+        # A symlinked idt (/usr/local/bin/idt -> the IDT folder) is looked for
+        # beside its target as well as beside the link.
+        exe_dirs = [exe.parent]
+        try:
+            real_dir = exe.resolve().parent
+        except OSError:
+            real_dir = exe.parent
+        if real_dir != exe.parent:
+            exe_dirs.append(real_dir)
+        for exe_dir in exe_dirs:
+            candidates = [exe_dir / "ImageDescriber.exe", exe_dir / "ImageDescriber"]
+            # The standalone Windows zips unzip to separate folders (idt\ and
+            # ImageDescriber\), so also look inside an ImageDescriber folder
+            # beside or within idt's.
+            for folder in (exe_dir.parent / "ImageDescriber", exe_dir / "ImageDescriber"):
+                candidates.append(folder / "ImageDescriber.exe")
+            for cand in candidates:
+                if cand.is_file():   # is_file: "ImageDescriber" may be that folder
+                    return [str(cand)]
+            app_bin = exe_dir / "ImageDescriber.app" / "Contents" / "MacOS" / "ImageDescriber"
+            if app_bin.exists():
+                return [str(app_bin)]
+        if sys.platform == "darwin":
+            # INSTALL_CLI_TO_PATH.sh copies idt to /usr/local/bin, away from the app,
+            # so also look where the disk image says to put the IDT folder (#201).
+            for root in _mac_app_roots():
+                for app in (root / "IDT" / "ImageDescriber.app", root / "ImageDescriber.app"):
+                    app_bin = app / "Contents" / "MacOS" / "ImageDescriber"
+                    if app_bin.exists():
+                        return [str(app_bin)]
         return None
     gui = Path(__file__).resolve().parent.parent / "imagedescriber" / "imagedescriber_wx.py"
     if gui.exists():
@@ -879,7 +902,10 @@ def _launch_gui_describe(source: Path, args) -> None:
 
     launch = _resolve_gui_launch()
     if launch is None:
-        print("Error: --showgui requested but the ImageDescriber GUI could not be located.",
+        where = ("beside idt or in the IDT folder in Applications" if sys.platform == "darwin"
+                 else "beside idt")
+        print(f"Error: --showgui needs ImageDescriber, and it wasn't found {where}. "
+              "Install the full Image Description Toolkit, not only the command-line tool.",
               file=sys.stderr)
         sys.exit(1)
 
