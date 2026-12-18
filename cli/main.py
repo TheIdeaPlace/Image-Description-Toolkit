@@ -792,11 +792,14 @@ def _resolve_gui_launch() -> Optional[list]:
         if sys.platform == "darwin":
             # INSTALL_CLI_TO_PATH.sh copies idt to /usr/local/bin, away from the app,
             # so also look where the disk image says to put the IDT folder (#201).
-            for root in _mac_app_roots():
-                for app in (root / "IDT" / "ImageDescriber.app", root / "ImageDescriber.app"):
-                    app_bin = app / "Contents" / "MacOS" / "ImageDescriber"
-                    if app_bin.exists():
-                        return [str(app_bin)]
+            # Both IDT folders before a bare ImageDescriber.app, which may be an old one.
+            roots = _mac_app_roots()
+            apps = ([root / "IDT" / "ImageDescriber.app" for root in roots]
+                    + [root / "ImageDescriber.app" for root in roots])
+            for app in apps:
+                app_bin = app / "Contents" / "MacOS" / "ImageDescriber"
+                if app_bin.exists():
+                    return [str(app_bin)]
         return None
     gui = Path(__file__).resolve().parent.parent / "imagedescriber" / "imagedescriber_wx.py"
     if gui.exists():
@@ -902,11 +905,14 @@ def _launch_gui_describe(source: Path, args) -> None:
 
     launch = _resolve_gui_launch()
     if launch is None:
-        where = ("beside idt or in the IDT folder in Applications" if sys.platform == "darwin"
-                 else "beside idt")
-        print(f"Error: --showgui needs ImageDescriber, and it wasn't found {where}. "
-              "Install the full Image Description Toolkit, not only the command-line tool.",
-              file=sys.stderr)
+        if sys.platform == "darwin":
+            print("Error: --showgui needs ImageDescriber, and it wasn't found beside idt or "
+                  "in the IDT folder in Applications. Install the full Image Description "
+                  "Toolkit, not only the command-line tool.", file=sys.stderr)
+        else:
+            print("Error: --showgui needs ImageDescriber, and it wasn't found beside idt or "
+                  "in an ImageDescriber folder next to it. Install the full Image Description "
+                  "Toolkit, or unzip ImageDescriber next to idt's folder.", file=sys.stderr)
         sys.exit(1)
 
     cmd = launch + [str(source), "--autostart"]

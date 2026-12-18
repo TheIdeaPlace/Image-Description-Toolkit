@@ -246,3 +246,63 @@ def test_showgui_without_the_app_says_what_to_install(tmp_path, monkeypatch, cap
         cli_main.cmd_describe(args)
     assert exc.value.code == 1
     assert "Install the full Image Description Toolkit" in capsys.readouterr().err
+
+
+def _bare_mac_app(root):
+    app_bin = root / "ImageDescriber.app" / "Contents" / "MacOS" / "ImageDescriber"
+    app_bin.parent.mkdir(parents=True)
+    app_bin.write_bytes(b"")
+    return app_bin
+
+
+def test_the_app_beside_idt_wins_over_applications(tmp_path, monkeypatch):
+    from cli import main as cli_main
+    roots = (tmp_path / "Applications",)
+    _mac_app(roots[0])
+    beside = _bare_mac_app(tmp_path / "IDT")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "IDT" / "idt"))
+    monkeypatch.setattr(cli_main, "_mac_app_roots", lambda: roots)
+    assert cli_main._resolve_gui_launch() == [str(beside)]
+
+
+def test_both_idt_folders_come_before_a_bare_app(tmp_path, monkeypatch):
+    """An old ImageDescriber.app straight in /Applications must not beat the IDT
+    folder in ~/Applications."""
+    from cli import main as cli_main
+    shared, own = tmp_path / "Applications", tmp_path / "home" / "Applications"
+    _bare_mac_app(shared)
+    idt_folder_app = _mac_app(own)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "bin" / "idt"))
+    monkeypatch.setattr(cli_main, "_mac_app_roots", lambda: (shared, own))
+    assert cli_main._resolve_gui_launch() == [str(idt_folder_app)]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need admin rights on Windows")
+def test_an_app_beside_the_link_wins_over_one_beside_its_target(tmp_path, monkeypatch):
+    from cli import main as cli_main
+    target_dir = tmp_path / "IDT"
+    _bare_mac_app(target_dir)
+    (target_dir / "idt").write_bytes(b"")
+    link_dir = tmp_path / "bin"
+    beside_link = _bare_mac_app(link_dir)
+    (link_dir / "idt").symlink_to(target_dir / "idt")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(link_dir / "idt"))
+    monkeypatch.setattr(cli_main, "_mac_app_roots", lambda: ())
+    assert cli_main._resolve_gui_launch() == [str(beside_link)]
+
+
+def test_windows_error_says_to_unzip_beside_idt(tmp_path, monkeypatch, capsys):
+    from cli import main as cli_main
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(cli_main, "_resolve_gui_launch", lambda: None)
+    src = tmp_path / "pics"
+    src.mkdir()
+    args = cli_main.build_parser().parse_args(["describe", str(src), "--showgui"])
+    with pytest.raises(SystemExit):
+        cli_main.cmd_describe(args)
+    assert "unzip ImageDescriber next to idt's folder" in capsys.readouterr().err
