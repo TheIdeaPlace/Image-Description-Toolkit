@@ -118,7 +118,7 @@ def run(_frame, tmp_path, monkeypatch):
         src = tmp_path / "Pics"
         _jpeg(src / "a.jpg")
         _jpeg(src / "garden" / "b.jpg")
-        f.load_directory(src)
+        f.load_directory(src, recursive=True)
         _settle(f)
         command(f)
         for _ in range(5):
@@ -150,6 +150,8 @@ def test_process_all_saves_with_the_copy_choice(run, copy):
 def test_a_folder_batch_saves_with_the_copy_choice(run):
     def folder(f):
         paths = [str(p) for p in f.workspace.items if p.endswith("b.jpg")]
+        assert paths, "the subfolder picture is in the workspace"
+        folder.paths = paths
         import imagedescriber_wx
         real = imagedescriber_wx.wx.MessageDialog
 
@@ -161,20 +163,24 @@ def test_a_folder_batch_saves_with_the_copy_choice(run):
                 pass
 
             def ShowModal(self):
+                order.append("confirm")
                 return wx.ID_OK
 
             def Destroy(self):
                 pass
+        order = folder.order
         imagedescriber_wx.wx.MessageDialog = Confirm
         try:
             f._run_batch_for_paths(None, paths, "garden")
         finally:
             imagedescriber_wx.wx.MessageDialog = real
 
+    folder.order = []
     order, launched, bundle = run(folder)
-    assert order[0] == "options" and "save" in order
+    assert folder.order == ["confirm"]
+    assert order == ["options", "ask", "save", "save"]
     assert _manifest(bundle)["copy_originals"] is True
-    assert launched
+    assert launched and launched[0][0] == folder.paths
 
 
 def test_cancelling_the_save_after_options_launches_nothing(run, monkeypatch, _frame):
