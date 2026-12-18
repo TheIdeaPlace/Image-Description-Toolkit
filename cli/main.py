@@ -2734,6 +2734,47 @@ def _chat_default_model(provider: str) -> str:
     return DEFAULT_MODEL
 
 
+#: The providers `idt chat` can talk to, by canonical name. "anthropic" is
+#: accepted for Claude, as everywhere on the command line.
+_CHAT_PROVIDERS = ("ollama", "claude", "claude-code", "openai", "apple")
+
+
+def _chat_default_provider() -> str:
+    """The configured default provider when it can chat here, else Ollama (#472).
+    `idt chat` used to start Ollama whatever the default was."""
+    from idt_core.config import UserConfig
+    from idt_core.providers.registry import capabilities_for
+
+    try:
+        configured = UserConfig.load().default_provider
+    except Exception:                                            # noqa: BLE001
+        return "ollama"
+    canonical = capabilities_for(configured).provider
+    return canonical if canonical in _CHAT_PROVIDERS else "ollama"
+
+
+def _chat_provider_or_exit(provider_name: str) -> str:
+    """The canonical name of a provider `idt chat` can use, or a usage error that
+    says why not: one that only describes pictures says so, rather than argparse's
+    list of choices (#472)."""
+    from idt_core.providers.registry import capabilities_for, display_name, typed_name
+
+    canonical = capabilities_for(provider_name).provider
+    if canonical in _CHAT_PROVIDERS:
+        return canonical
+    choices = ", ".join(_CHAT_PROVIDERS)
+    if canonical != "unknown" and not capabilities_for(canonical).chat:
+        print(f"Error: {display_name(canonical)} can't chat; it only describes pictures. "
+              f"idt chat works with {choices}.", file=sys.stderr)
+    elif canonical != "unknown":
+        print(f"Error: idt chat can't use {display_name(canonical)}. "
+              f"It works with {choices}.", file=sys.stderr)
+    else:
+        print(f"Error: there's no provider called {typed_name(provider_name)!r}. "
+              f"idt chat works with {choices}.", file=sys.stderr)
+    sys.exit(EXIT_USAGE)
+
+
 def _chat_stream_turn(engine, text, options, quiet=False, attachments=(),
                       show_thinking=False):
     """Run one turn, printing deltas as they arrive.
@@ -2750,9 +2791,11 @@ def _chat_stream_turn(engine, text, options, quiet=False, attachments=(),
     generator = engine.send(text, attachments, options)
     completed = False
     thinking_noted = False
+    answered = False
     try:
         for event in generator:
             if isinstance(event, ChatDelta):
+                answered = answered or bool(event.text.strip())
                 sys.stdout.write(event.text)
                 sys.stdout.flush()
             elif isinstance(event, ChatThinking):
@@ -2788,6 +2831,15 @@ def _chat_stream_turn(engine, text, options, quiet=False, attachments=(),
             elif isinstance(event, (ChatFinished, ChatCancelled)):
                 completed = isinstance(event, ChatFinished)
                 print()
+                if completed and not answered:
+                    # A reply with no text isn't an answer (#472). A thinking model
+                    # can spend the whole --max-tokens budget thinking.
+                    hint = (" It spent the reply thinking: a larger --max-tokens, or "
+                            "--no-think, may help." if thinking_noted or show_thinking
+                            else "")
+                    print(f"Error: the model finished without an answer.{hint}",
+                          file=sys.stderr)
+                    completed = False
     except KeyboardInterrupt:
         generator.close()
         print("\n[stopped — partial response kept]", file=sys.stderr)
@@ -2838,10 +2890,8 @@ def cmd_chat(args):
     else:
         session = ChatSession()
 
-    provider_name = args.provider or session.provider or "ollama"
-    canonical = capabilities_for(provider_name).provider
-    if canonical == "unknown":
-        canonical = provider_name.lower()
+    provider_name = args.provider or session.provider or _chat_default_provider()
+    canonical = _chat_provider_or_exit(provider_name)
 
     model = args.model or (session.model if not args.provider else "") \
         or _chat_default_model(canonical)
@@ -3814,9 +3864,10 @@ Supported providers:
             "and share their format with ImageDescriber's chat items."
         ),
     )
-    p_chat.add_argument("--provider",
-                        choices=["ollama", "claude", "claude-code", "openai", "anthropic", "apple"],
-                        help="Which backend to talk to (default: ollama)")
+    p_chat.add_argument("--provider", metavar="NAME",
+                        help="Which backend to talk to: ollama, claude, claude-code, "
+                             "openai or apple (default: the default provider, when it "
+                             "can chat, else ollama)")
     p_chat.add_argument("--model", help="Model id (default: the provider's default)")
     p_chat.add_argument("--system", metavar="TEXT",
                         help="System prompt for the conversation")

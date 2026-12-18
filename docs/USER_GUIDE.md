@@ -782,7 +782,7 @@ idt chat [--provider NAME] [--model ID] [--system TEXT] [--message TEXT]
 | `--model` | Model id. Defaults to the provider's default |
 | `--system TEXT` | System prompt for the conversation |
 | `--attach PATH` | Attach a file to the first message. Repeat for several. HEIC is converted to JPEG |
-| `--message`, `-m` | Send one message and exit instead of going interactive |
+| `--message`, `-m` | Send one message and exit instead of going interactive. Exits 1 if the reply fails or has no text |
 | `--resume ID` | Continue a saved conversation |
 | `--list` | List saved conversations and exit |
 | `--no-save` | Do not write the conversation to disk |
@@ -796,9 +796,9 @@ idt chat [--provider NAME] [--model ID] [--system TEXT] [--message TEXT]
 **Providers for `--provider`**
 
 - `ollama`, `claude` (or `anthropic`), `claude-code`, `openai` or `apple`.
-- The default is `ollama`, even when `idt config` names another default provider.
+- The default is the default provider `idt config` shows, when it can chat; otherwise `ollama`.
 - A resumed conversation keeps its own provider unless you give `--provider`.
-- Windows AI can't chat.
+- Windows AI and Codex can't chat; they only describe pictures, and `idt chat` says so.
 
 **Examples**
 
