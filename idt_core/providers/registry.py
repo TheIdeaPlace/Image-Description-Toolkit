@@ -33,6 +33,7 @@ __all__ = [
     "is_text_media_type",
     "capabilities_for",
     "display_name",
+    "stored_name",
     "list_providers",
     "can_chat",
     "chat_providers",

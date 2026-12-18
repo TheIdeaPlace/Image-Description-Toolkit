@@ -2061,6 +2061,12 @@ def _desc_when(desc) -> str:
     return getattr(desc, "timestamp", None) or getattr(desc, "created", "") or ""
 
 
+def _stored_provider(name):
+    from idt_core.providers.registry import stored_name
+
+    return stored_name(name)
+
+
 def _print_item(item, args):
     from idt_core.description_text import strip_usage_line
 
@@ -2075,7 +2081,8 @@ def _print_item(item, args):
             "described": item.described,
             "description": text,
             "model": desc.model if desc else None,
-            "provider": desc.provider if desc else None,
+            # One name per provider, as the exports and combine (#464).
+            "provider": _stored_provider(desc.provider) if desc else None,
             "timestamp": _desc_when(desc) if desc else None,
             "metadata_context": desc.metadata_context if desc else None,
         }

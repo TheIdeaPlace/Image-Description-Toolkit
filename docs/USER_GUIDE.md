@@ -590,7 +590,7 @@ idt export <source> [--format {html|csv|txt}] [--quiet]
 | `csv` | Spreadsheet-compatible; one row per description, so an image described three times has three rows. Columns: image, subfolder, source\_path, description, model, provider, prompt\_name, created, input\_tokens, output\_tokens, description\_count, description\_number and active (`yes` for the description ImageDescriber shows for the image, else `no`) |
 | `txt` | Plain text, with every description of every described image |
 
-All three formats have every description of each image. To keep one row per image in a spreadsheet, filter the `active` column to `yes`. Providers are named the same way in every export and in `idt combine`, whichever tool made the description: Claude is `claude`, never `anthropic`.
+All three formats have every description of each image. To keep one row per image in a spreadsheet, filter the `active` column to `yes`. Claude is named `claude` in every export, in `idt combine` and in `idt show --json`, whichever tool made the description; the command line used to record it as `anthropic`.
 
 Reports are saved to `<workspace>.idtw/reports/`, as `descriptions.html`, `descriptions.csv` or `descriptions.txt`. Exporting again replaces the earlier file of that format.
 

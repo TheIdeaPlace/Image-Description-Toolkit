@@ -106,3 +106,13 @@ def test_combine_names_claude_once(ws, tmp_path):
     cli_main.cmd_combine(argparse.Namespace(directory=str(tmp_path / "lib"), output=str(out),
                                             format="csv", sort="file"))
     assert [r["provider"] for r in _csv_rows(out)] == ["claude"]
+
+
+def test_show_json_names_an_older_anthropic_description_claude(ws, capsys):
+    import json
+    from cli import main as cli_main
+
+    item = ws.items()[0]
+    item.active_description_id = item.descriptions[1].id
+    cli_main._print_item(item, argparse.Namespace(json_out=True))
+    assert json.loads(capsys.readouterr().out)["provider"] == "claude"

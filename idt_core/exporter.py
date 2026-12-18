@@ -10,7 +10,9 @@ HTML design priorities:
   - Image src attributes use relative paths back to source directory
   - Readable by sighted users too: clean minimal CSS, high contrast
 
-CSV: one row per image, suitable for spreadsheets and downstream scripts.
+CSV: for a workspace, one row per description, with an "active" column for
+the one shown for each image (#464); for an older .idt project, one row per
+image with its active description. Suitable for spreadsheets and scripts.
 """
 from __future__ import annotations
 
@@ -264,7 +266,7 @@ def export_csv(project: Project, filename: str = "descriptions.csv") -> Path:
                 str(item.source_path),
                 strip_usage_line(desc.text) if desc else "",
                 desc.model if desc else "",
-                desc.provider if desc else "",
+                stored_name(desc.provider) if desc else "",
                 desc.prompt_name if desc else "",
                 desc.timestamp if desc else "",
                 desc.input_tokens if desc else "",
