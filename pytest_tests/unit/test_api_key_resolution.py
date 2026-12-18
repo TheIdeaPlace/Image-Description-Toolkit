@@ -16,6 +16,7 @@ key lookups.
 """
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -44,7 +45,9 @@ def clean_environment(monkeypatch, tmp_path):
     monkeypatch.setattr(loader, "load_json_config", lambda *a, **k: {})
     # Neutralise the OS credential store too: once someone stores a real key
     # via the settings UI, these tests would otherwise start reading it.
-    monkeypatch.setattr(key_module, "_from_store", lambda name: None)
+    monkeypatch.setattr(key_module, "_store", lambda: None)
+    # The Secret Service check is cached per process; each test starts unchecked.
+    monkeypatch.setattr(key_module, "_secret_service_state", None)
     monkeypatch.chdir(tmp_path)
     return tmp_path
 
@@ -258,9 +261,47 @@ def test_plain_ollama_still_needs_no_key(monkeypatch):
 # The OS credential store
 # ---------------------------------------------------------------------------
 
-# Captured at import time, before the autouse fixture swaps it for a stub —
-# reading key_module._from_store inside a fixture would recover the stub.
-_REAL_FROM_STORE = key_module._from_store
+# The store is app-kit's SecretStore (theideaplace_appkit.ai.secrets).
+# Captured at import time, before the autouse fixture swaps it for a stub --
+# reading key_module._store inside a fixture would recover the stub.
+_REAL_STORE = key_module._store
+
+from theideaplace_appkit.ai import secrets as shared_secrets  # noqa: E402
+
+
+class FakeStore:
+    """A SecretStore in memory: what IDT asked it to keep, under which names."""
+
+    def __init__(self, kept=None, broken=False):
+        self.kept = dict(kept or {})
+        self.broken = broken
+
+    def load(self, name):
+        if self.broken:
+            raise OSError("store unavailable")
+        return self.kept.get(name)
+
+    def has(self, name):
+        if self.broken:
+            raise OSError("store unavailable")
+        return name in self.kept
+
+    def save(self, name, value):
+        if self.broken:
+            raise shared_secrets.SecretStoreError("didn't keep it")
+        self.kept[name] = value
+
+    def delete(self, name):
+        if self.broken:
+            raise shared_secrets.SecretStoreError("didn't forget it")
+        return self.kept.pop(name, None) is not None
+
+
+@pytest.fixture
+def fake_store(monkeypatch):
+    store = FakeStore()
+    monkeypatch.setattr(key_module, "_store", lambda: store)
+    return store
 
 
 @pytest.fixture
@@ -270,7 +311,35 @@ def scratch_store(monkeypatch):
 
     monkeypatch.setattr(key_module, "_CRED_SERVICE", f"IDT-Test-{uuid.uuid4().hex[:8]}")
     # Undo the autouse neutralisation for tests that exercise the store.
-    monkeypatch.setattr(key_module, "_from_store", _REAL_FROM_STORE)
+    monkeypatch.setattr(key_module, "_store", _REAL_STORE)
+
+
+def _write_credential_as_idt_did(target, user_name, value):
+    """A generic credential exactly as IDT's own code wrote one before app-kit:
+    UTF-16LE blob, no Comment, persisted to the local machine."""
+    ctypes, advapi, CREDENTIAL = shared_secrets._win_api()
+    blob = value.encode("utf-16-le")
+    buffer = ctypes.create_string_buffer(blob, len(blob))
+    cred = CREDENTIAL()
+    cred.Type = 1
+    cred.TargetName = target
+    cred.CredentialBlobSize = len(blob)
+    cred.CredentialBlob = ctypes.cast(buffer, ctypes.POINTER(ctypes.c_ubyte))
+    cred.Persist = 2
+    cred.UserName = user_name
+    assert advapi.CredWriteW(ctypes.byref(cred), 0)
+
+
+def _read_credential_fields(target):
+    """(user name, blob) of a generic credential, straight from Credential Manager."""
+    ctypes, advapi, CREDENTIAL = shared_secrets._win_api()
+    pointer = ctypes.POINTER(CREDENTIAL)()
+    assert advapi.CredReadW(target, 1, 0, ctypes.byref(pointer))
+    try:
+        cred = pointer.contents
+        return cred.UserName, ctypes.string_at(cred.CredentialBlob, cred.CredentialBlobSize)
+    finally:
+        advapi.CredFree(pointer)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows Credential Manager")
@@ -299,92 +368,327 @@ class TestWindowsCredentialStore:
         finally:
             key_module.delete_api_key("ollama.com")
 
-    def test_utf16_blobs_from_other_tools_are_readable(self, scratch_store):
-        """cmdkey and PowerShell write UTF-16LE blobs; so do we. The NUL
-        heuristic must pick the right decoding."""
-        key_module.set_api_key("claude", "interop-key")
+    @pytest.mark.parametrize("provider, value", [
+        ("claude", "sk-ant-saved-by-an-older-idt"),
+        ("openai", "sk-proj-saved-by-an-older-idt"),
+        ("ollama.com", "web-search-key-saved-before"),
+    ])
+    def test_a_key_saved_by_an_older_idt_is_read_as_it_is(self, scratch_store,
+                                                           provider, value):
+        """No migration and no re-entry: the target, user name and blob
+        encoding IDT always wrote are what app-kit reads."""
+        target = f"{key_module._CRED_SERVICE}/{provider}"
+        _write_credential_as_idt_did(target, "idt", value)
         try:
-            assert key_module._win_read("claude") == "interop-key"
+            assert key_module.resolve_api_key(provider) == value
+            assert key_module.key_source(provider) == "credential store"
+        finally:
+            assert key_module.delete_api_key(provider) is True
+
+    def test_a_key_saved_now_is_where_an_older_idt_looks(self, scratch_store):
+        """Same target, same user name, UTF-16LE: going back a version still
+        finds the key."""
+        assert key_module.set_api_key("anthropic", "sk-ant-written-now") is True
+        try:
+            user, blob = _read_credential_fields(f"{key_module._CRED_SERVICE}/claude")
+            assert user == "idt"
+            assert blob.decode("utf-16-le") == "sk-ant-written-now"
         finally:
             key_module.delete_api_key("claude")
 
+    def test_deleting_a_key_that_is_not_there_is_false(self, scratch_store):
+        assert key_module.delete_api_key("openai") is False
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="the macOS Keychain")
+class TestMacKeychainForReal:
+    """The real `security` tool, on macOS CI, under a scratch service name."""
+
+    def test_roundtrip_and_an_older_idts_reader(self, scratch_store):
+        import subprocess
+
+        assert key_module.set_api_key("claude", "sk-ant-mac-roundtrip-0000") is True
+        try:
+            assert key_module.resolve_api_key("claude") == "sk-ant-mac-roundtrip-0000"
+            assert key_module.key_source("claude") == "credential store"
+            # Exactly the read an older IDT does.
+            old = subprocess.run(["security", "find-generic-password", "-s",
+                                  key_module._CRED_SERVICE, "-a", "claude", "-w"],
+                                 capture_output=True, text=True, timeout=15)
+            assert old.stdout.strip() == "sk-ant-mac-roundtrip-0000"
+            assert key_module.set_api_key("claude", "sk-ant-mac-replaced-0000") is True
+            assert key_module.resolve_api_key("claude") == "sk-ant-mac-replaced-0000"
+        finally:
+            assert key_module.delete_api_key("claude") is True
+        assert key_module.resolve_api_key("claude") is None
+
+
+@pytest.mark.skipif(not os.environ.get("IDT_REAL_SECRET_SERVICE"),
+                    reason="the real Secret Service, on the Linux CI job")
+class TestLinuxSecretServiceForReal:
+    """The real secret-tool, on linux-keys.yml's job, which runs this class
+    twice: IDT_REAL_SECRET_SERVICE=absent with no service on the session bus,
+    and =running under gnome-keyring. The service check is IDT's own reading
+    of secret-tool's exit code and standard error, so it's proven here."""
+
+    def test_the_store_is_there_only_when_the_service_is(self, scratch_store, config_keys):
+        running = os.environ["IDT_REAL_SECRET_SERVICE"] == "running"
+        assert key_module._secret_service_running() is running
+        if not running:
+            assert key_module.credential_store_name() == ""
+            config_keys({"claude": "from-config"})
+            assert key_module.resolve_api_key("claude") == "from-config"
+            return
+        assert key_module.credential_store_name() == "the Secret Service"
+        assert key_module.key_source("claude") is None
+        assert key_module.store_api_key("claude", "sk-ant-linux-roundtrip-0000") == \
+            "credential store"
+        try:
+            assert key_module.resolve_api_key("claude") == "sk-ant-linux-roundtrip-0000"
+            assert key_module.key_source("claude") == "credential store"
+        finally:
+            assert key_module.delete_api_key("claude") is True
+        assert key_module.key_source("claude") is None
+
 
 class TestStoreResolutionOrder:
-    def test_environment_beats_the_store(self, monkeypatch):
+    def test_environment_beats_the_store(self, monkeypatch, fake_store):
         monkeypatch.setenv("ANTHROPIC_API_KEY", "from-env")
-        monkeypatch.setattr(key_module, "_from_store", lambda name: "from-store")
+        fake_store.kept["claude"] = "from-store"
         assert key_module.resolve_api_key("claude") == "from-env"
         assert key_module.key_source("claude") == "environment"
 
-    def test_store_beats_the_config_file(self, monkeypatch, config_keys):
+    def test_store_beats_the_config_file(self, config_keys, fake_store):
         config_keys({"claude": "from-config"})
-        monkeypatch.setattr(key_module, "_from_store", lambda name: "from-store")
+        fake_store.kept["claude"] = "from-store"
         assert key_module.resolve_api_key("claude") == "from-store"
         assert key_module.key_source("claude") == "credential store"
 
+    @pytest.mark.parametrize("provider, entry", [
+        ("claude", "claude"), ("anthropic", "claude"), ("openai", "openai"),
+        ("ollama.com", "ollama.com"),
+    ])
+    def test_the_store_is_read_under_idts_names(self, fake_store, provider, entry):
+        fake_store.kept[entry] = "stored"
+        assert key_module.resolve_api_key(provider) == "stored"
+
     def test_a_broken_store_degrades_to_config(self, monkeypatch, config_keys):
         config_keys({"claude": "from-config"})
+        monkeypatch.setattr(key_module, "_store", lambda: FakeStore(broken=True))
+        assert key_module.resolve_api_key("claude") == "from-config"
+        assert key_module.key_source("claude") == "config file"
 
-        def broken(name):
-            raise OSError("store unavailable")
+    def test_a_store_that_cannot_be_set_up_is_no_store(self, monkeypatch, config_keys):
+        config_keys({"claude": "from-config"})
 
-        if sys.platform == "win32":
-            monkeypatch.setattr(key_module, "_win_read", broken)
-        else:
-            monkeypatch.setattr(key_module, "_mac_read", broken)
-        monkeypatch.setattr(key_module, "_from_store", _REAL_FROM_STORE)
+        def broken(*a, **k):
+            raise ValueError("bad name")
+
+        monkeypatch.setattr(key_module, "_store", _REAL_STORE)
+        # app-kit's SecretStore is the store on Windows and Linux; a Mac
+        # uses the security tool instead.
+        monkeypatch.setattr(key_module.sys, "platform", "linux")
+        monkeypatch.setattr(shared_secrets, "SecretStore", broken)
+        assert key_module.credential_store_name() == ""
         assert key_module.resolve_api_key("claude") == "from-config"
 
-    def test_set_api_key_rejects_empty_values(self):
+    def test_set_api_key_rejects_empty_values(self, fake_store):
         assert key_module.set_api_key("claude", "") is False
         assert key_module.set_api_key("claude", "   ") is False
         assert key_module.set_api_key("", "value") is False
+        assert key_module.set_api_key("ollama", "value") is False
+        assert fake_store.kept == {}
 
-    def test_set_api_key_canonicalises_aliases(self, monkeypatch):
-        written = {}
-        if sys.platform == "win32":
-            monkeypatch.setattr(key_module, "_win_write",
-                                lambda name, value: written.update({name: value}) or True)
-        else:
-            monkeypatch.setattr(key_module, "_mac_write",
-                                lambda name, value: written.update({name: value}) or True)
-        key_module.set_api_key("Anthropic", "sk-x")
-        assert list(written) == ["claude"]
+    def test_set_api_key_canonicalises_aliases(self, fake_store):
+        assert key_module.set_api_key("Anthropic", " sk-x \n") is True
+        assert fake_store.kept == {"claude": "sk-x"}
 
 
-class TestMacKeychainCommands:
-    """The macOS path shells out to `security`; pin the exact commands."""
+class TestStorePerPlatform:
+    """app-kit's SecretStore, as IDT builds it, on each system: the names it
+    keeps keys under, and that a key never goes on a command line."""
 
     @pytest.fixture
-    def recorded(self, monkeypatch):
-        calls = []
+    def real_store(self, monkeypatch):
+        monkeypatch.setattr(key_module, "_store", _REAL_STORE)
 
-        class _Result:
-            returncode = 0
-            stdout = "the-secret\n"
-
-        def fake_run(args, **kwargs):
-            calls.append(args)
-            return _Result()
-
+    @pytest.fixture
+    def fake_security(self, monkeypatch):
+        """A fake `security` tool holding one Keychain in memory."""
         import subprocess
 
+        keychain, runs = {}, []
+
+        class Done:
+            def __init__(self, code, out=""):
+                self.returncode, self.stdout, self.stderr = code, out, ""
+
+        def fake_run(args, input=None, **kwargs):
+            import shlex
+
+            runs.append((list(args), input))
+            assert args[0] == "security"
+            if args[1:] == ["-i"]:
+                words = shlex.split(input)
+                assert words[:2] == ["add-generic-password", "-U"]
+                opts = dict(zip(words[2::2], words[3::2]))
+                keychain[(opts["-s"], opts["-a"])] = opts["-w"]
+                return Done(0)
+            verb, opts = args[1], dict(zip(args[2::2], args[3::2]))
+            item = (opts.get("-s"), opts.get("-a"))
+            if verb == "find-generic-password":
+                return Done(0, keychain[item] + "\n") if item in keychain else Done(44)
+            if verb == "delete-generic-password":
+                return Done(0) if keychain.pop(item, None) is not None else Done(44)
+            raise AssertionError(f"unexpected security command {verb}")
+
         monkeypatch.setattr(subprocess, "run", fake_run)
-        return calls
+        return keychain, runs
 
-    def test_read_uses_find_generic_password(self, recorded):
-        assert key_module._mac_read("claude") == "the-secret"
-        assert recorded[0][:2] == ["security", "find-generic-password"]
-        assert "-w" in recorded[0]
+    def test_mac_keychain_through_the_security_tool(self, monkeypatch, real_store,
+                                                    fake_security):
+        """Items made by `security` trust `security`, so every IDT program
+        reads them with no prompt, as before; the framework would prompt per
+        program and per key (#561 review)."""
+        keychain, runs = fake_security
+        monkeypatch.setattr(key_module.sys, "platform", "darwin")
 
-    def test_write_uses_add_generic_password_with_update(self, recorded):
-        assert key_module._mac_write("claude", "the-secret") is True
-        assert recorded[0][:2] == ["security", "add-generic-password"]
-        assert "-U" in recorded[0], "-U updates an existing item instead of failing"
+        assert key_module.credential_store_name() == "macOS Keychain"
+        assert key_module.set_api_key("claude", "sk-ant-kept-0000") is True
+        # The service and account IDT's `security` commands always used.
+        assert keychain == {("Image Description Toolkit", "claude"): "sk-ant-kept-0000"}
+        assert key_module.resolve_api_key("claude") == "sk-ant-kept-0000"
+        assert key_module.key_source("claude") == "credential store"
+        assert key_module.delete_api_key("claude") is True
+        assert key_module.delete_api_key("claude") is False
+        for args, _stdin in runs:
+            assert not any("sk-ant-kept" in a for a in args), "never on the command line"
+        assert any(stdin and "sk-ant-kept-0000" in stdin for _a, stdin in runs)
 
-    def test_delete_uses_delete_generic_password(self, recorded):
-        assert key_module._mac_delete("claude") is True
-        assert recorded[0][:2] == ["security", "delete-generic-password"]
+    def test_mac_a_key_saved_by_an_older_idt_is_read(self, monkeypatch, real_store,
+                                                     fake_security):
+        keychain, _runs = fake_security
+        keychain[("Image Description Toolkit", "openai")] = "sk-proj-older"
+        monkeypatch.setattr(key_module.sys, "platform", "darwin")
+        assert key_module.resolve_api_key("openai") == "sk-proj-older"
+
+    def test_mac_spaces_and_line_breaks_inside_a_key_are_taken_out(
+            self, monkeypatch, real_store, fake_security):
+        keychain, _runs = fake_security
+        monkeypatch.setattr(key_module.sys, "platform", "darwin")
+        assert key_module.set_api_key("claude", " sk-ant-wrapped\n part ") is True
+        assert keychain[("Image Description Toolkit", "claude")] == "sk-ant-wrappedpart"
+
+    @pytest.mark.parametrize("value", ['sk-has"quote', "sk-back\\slash", "sk-café"])
+    def test_mac_refuses_a_key_the_tool_cannot_take(self, monkeypatch, real_store,
+                                                    fake_security, value):
+        keychain, runs = fake_security
+        monkeypatch.setattr(key_module.sys, "platform", "darwin")
+        assert key_module.set_api_key("claude", value) is False
+        assert keychain == {} and runs == []
+
+    def test_mac_a_save_that_does_not_read_back_failed(self, monkeypatch, real_store):
+        import subprocess
+
+        class Done:
+            returncode, stdout, stderr = 0, "", ""
+
+        monkeypatch.setattr(subprocess, "run", lambda *a, **k: Done())
+        monkeypatch.setattr(key_module.sys, "platform", "darwin")
+        assert key_module.set_api_key("claude", "sk-ant-lost") is False
+        assert key_module.store_api_key("claude", "sk-ant-lost") == ""
+
+    def test_linux_secret_service_takes_the_key_on_standard_input(self, monkeypatch,
+                                                                  real_store):
+        runs = []
+
+        class Done:
+            returncode = 0
+            stdout = b"sk-from-keyring"
+            stderr = b""
+
+        def fake_secret_tool(args, data=None, timeout=30):
+            runs.append((list(args), data))
+            return Done()
+
+        monkeypatch.setattr(key_module.sys, "platform", "linux")
+        monkeypatch.setattr(shared_secrets.shutil, "which", lambda name: "/usr/bin/secret-tool")
+        monkeypatch.setattr(shared_secrets, "_secret_tool", fake_secret_tool)
+
+        assert key_module.credential_store_name() == "the Secret Service"
+        assert key_module.store_api_key("openai", "sk-proj-secret") == "credential store"
+        assert runs[0][0][0] == "search", "first, once: is the Secret Service there"
+        args, data = next(run for run in runs if run[0][0] == "store")
+        assert data == b"sk-proj-secret"
+        assert not any("sk-proj-secret" in a for a in args), "never on the command line"
+        assert args[-4:] == ["service", "Image Description Toolkit", "account", "openai"]
+        assert key_module.resolve_api_key("openai") == "sk-from-keyring"
+
+    def test_linux_secret_tool_without_a_running_service_is_no_store(
+            self, monkeypatch, real_store, config_keys):
+        """WSL, an SSH session, a desktop with no keyring daemon: secret-tool is
+        there but nothing answers. Keys go to the config file, as without it."""
+        calls = []
+
+        class Done:
+            returncode = 1
+            stdout = b""
+            stderr = (b"secret-tool: The name org.freedesktop.secrets was not provided "
+                      b"by any .service files")
+
+        def fake_secret_tool(args, data=None, timeout=30):
+            calls.append(list(args))
+            return Done()
+
+        monkeypatch.setattr(key_module.sys, "platform", "linux")
+        monkeypatch.setattr(shared_secrets.shutil, "which", lambda name: "/usr/bin/secret-tool")
+        monkeypatch.setattr(shared_secrets, "_secret_tool", fake_secret_tool)
+        config_keys({"claude": "from-config"})
+        assert key_module.credential_store_name() == ""
+        assert key_module.resolve_api_key("claude") == "from-config"
+        assert key_module.key_source("claude") == "config file"
+        assert len(calls) == 1, "the service is checked once per process"
+        assert calls[0][0] == "search" and "--unlock" not in calls[0]
+
+    def test_linux_a_check_that_times_out_is_no_store(self, monkeypatch, real_store):
+        def fake_secret_tool(args, data=None, timeout=30):
+            raise shared_secrets.SecretStoreError("secret-tool didn't run: TimeoutExpired")
+
+        monkeypatch.setattr(key_module.sys, "platform", "linux")
+        monkeypatch.setattr(shared_secrets.shutil, "which", lambda name: "/usr/bin/secret-tool")
+        monkeypatch.setattr(shared_secrets, "_secret_tool", fake_secret_tool)
+        assert key_module.credential_store_name() == ""
+
+    def test_linux_key_source_never_reads_the_keyring(self, monkeypatch, real_store):
+        """A settings window asks only whether the key is there: a lookup of a
+        locked keyring raises an unlock prompt and waits up to two minutes."""
+        calls = []
+
+        class Found:
+            returncode = 0
+            stdout = b"[/org/freedesktop/secrets/collection/login/7]\n"
+            stderr = b""
+
+        def fake_secret_tool(args, data=None, timeout=30):
+            calls.append((list(args), timeout))
+            return Found()
+
+        monkeypatch.setattr(key_module.sys, "platform", "linux")
+        monkeypatch.setattr(shared_secrets.shutil, "which", lambda name: "/usr/bin/secret-tool")
+        monkeypatch.setattr(shared_secrets, "_secret_tool", fake_secret_tool)
+        assert key_module.key_source("openai") == "credential store"
+        assert [args[0] for args, _t in calls] == ["search", "search"]
+        assert all(t <= 5 for _a, t in calls)
+
+    def test_linux_without_secret_tool_has_no_store(self, monkeypatch, real_store,
+                                                    config_keys):
+        monkeypatch.setattr(key_module.sys, "platform", "linux")
+        monkeypatch.setattr(shared_secrets.shutil, "which", lambda name: None)
+        config_keys({"claude": "from-config"})
+        assert key_module.credential_store_name() == ""
+        assert key_module.set_api_key("claude", "sk-x") is False
+        assert key_module.delete_api_key("claude") is False
+        assert key_module.resolve_api_key("claude") == "from-config"
 
 
 # ---------------------------------------------------------------------------
@@ -397,6 +701,24 @@ class TestStoreApiKeyFallback:
         monkeypatch.setattr(key_module, "credential_store_name", lambda: "Fake Store")
         monkeypatch.setattr(key_module, "set_api_key", lambda p, v: True)
         assert key_module.store_api_key("claude", "sk-x") == "credential store"
+
+    def test_a_store_that_refuses_the_key_is_not_bypassed(self, monkeypatch, tmp_path):
+        """With a store that refuses the key (a locked keyring), writing the
+        key to the config file would leave it outranked by the old stored key
+        while the dialog said it was saved (#561 review)."""
+        user = tmp_path / "user"
+        monkeypatch.setenv("IDT_USER_CONFIG_DIR", str(user))
+        store = FakeStore({"claude": "sk-old"})
+
+        def locked(name, value):
+            raise shared_secrets.SecretStoreError("locked")
+
+        store.save = locked
+        monkeypatch.setattr(key_module, "_store", lambda: store)
+        monkeypatch.setattr(key_module, "credential_store_name", lambda: "Fake Store")
+
+        assert key_module.store_api_key("claude", "sk-new") == ""
+        assert not (user / "image_describer_config.json").exists()
 
     def test_falls_back_to_the_config_file_without_a_store(self, monkeypatch, tmp_path):
         """A settings dialog that can only refuse to save is worse than the
@@ -467,9 +789,6 @@ class TestKeySourceLadder:
     def test_keyless_providers_have_no_source(self):
         assert key_module.key_source("ollama") is None
 
-    def test_from_env_without_a_variable_mapping(self):
-        assert key_module._from_env("ollama") is None
-
     def test_a_non_dict_config_payload_is_no_key(self, monkeypatch, tmp_path):
         import idt_core.config_loader as loader
 
@@ -484,45 +803,41 @@ class TestKeySourceLadder:
 
 
 class TestDeleteAndPlatforms:
-    def test_delete_returns_true_when_the_store_deletes(self, monkeypatch):
-        if sys.platform == "win32":
-            monkeypatch.setattr(key_module, "_win_delete", lambda name: True)
-        else:
-            monkeypatch.setattr(key_module, "_mac_delete", lambda name: True)
-        assert key_module.delete_api_key("claude") is True
+    def test_delete_returns_true_when_the_store_deletes(self, fake_store):
+        fake_store.kept["claude"] = "sk-x"
+        assert key_module.delete_api_key("anthropic") is True
+        assert fake_store.kept == {}
+        assert key_module.delete_api_key("claude") is False
+        assert key_module.delete_api_key("ollama") is False
 
     def test_delete_swallows_store_errors(self, monkeypatch):
-        def boom(name):
-            raise OSError("store broke")
-
-        if sys.platform == "win32":
-            monkeypatch.setattr(key_module, "_win_delete", boom)
-        else:
-            monkeypatch.setattr(key_module, "_mac_delete", boom)
+        monkeypatch.setattr(key_module, "_store", lambda: FakeStore(broken=True))
         assert key_module.delete_api_key("claude") is False
 
     def test_set_api_key_swallows_store_errors(self, monkeypatch):
-        def boom(name, value):
-            raise OSError("store broke")
-
-        if sys.platform == "win32":
-            monkeypatch.setattr(key_module, "_win_write", boom)
-        else:
-            monkeypatch.setattr(key_module, "_mac_write", boom)
+        monkeypatch.setattr(key_module, "_store", lambda: FakeStore(broken=True))
         assert key_module.set_api_key("claude", "sk-x") is False
 
-    @pytest.mark.parametrize("platform,expected", [
-        ("win32", "Windows Credential Manager"),
-        ("darwin", "macOS Keychain"),
-        ("linux", ""),
+    @pytest.mark.parametrize("platform,secret_tool,expected", [
+        ("win32", None, "Windows Credential Manager"),
+        ("darwin", None, "macOS Keychain"),
+        ("linux", "/usr/bin/secret-tool", "the Secret Service"),
+        ("linux", None, ""),
     ])
-    def test_store_name_per_platform(self, monkeypatch, platform, expected):
+    def test_store_name_per_platform(self, monkeypatch, platform, secret_tool, expected):
+        monkeypatch.setattr(key_module, "_store", _REAL_STORE)
         monkeypatch.setattr(key_module.sys, "platform", platform)
+        monkeypatch.setattr(shared_secrets.shutil, "which", lambda name: secret_tool)
+        # The Secret Service answering is its own test (a service that's missing).
+        monkeypatch.setattr(key_module, "_secret_service_state", True)
         assert key_module.credential_store_name() == expected
 
     def test_platforms_without_a_store_resolve_and_delete_to_nothing(self, monkeypatch):
+        monkeypatch.setattr(key_module, "_store", _REAL_STORE)
         monkeypatch.setattr(key_module.sys, "platform", "linux")
-        assert key_module._from_store("claude") is None
+        monkeypatch.setattr(shared_secrets.shutil, "which", lambda name: None)
+        assert key_module._store() is None
+        assert key_module.resolve_api_key("claude") is None
         assert key_module.delete_api_key("claude") is False
         assert key_module.set_api_key("claude", "sk-x") is False
 
@@ -540,3 +855,45 @@ class TestDeleteAndPlatforms:
         assert key_module.store_api_key("claude", "sk-x") == "config file"
         written = json_mod.loads(config_path.read_text(encoding="utf-8"))
         assert written == {"api_keys": {"claude": "sk-x"}}
+
+
+def test_presence_only_reads_a_store_that_cannot_check():
+    """A store without has() is read, not taken as holding no key."""
+    class LoadOnly:
+        def load(self, name):
+            return "sk-kept" if name == "claude" else None
+
+    presence = key_module._PresenceOnly(LoadOnly())
+    assert presence.load("claude") == "sk-kept"
+    assert presence.load("openai") is None
+
+
+def test_no_secret_service_is_checked_again_after_a_minute(monkeypatch):
+    """A keyring that starts after IDT, or a check that timed out, is found
+    again: only "running" is kept for the process."""
+    import time
+
+    answers = [b"Cannot autolaunch D-Bus without X11 $DISPLAY", b""]
+    calls = []
+
+    class Done:
+        def __init__(self, err):
+            self.returncode = 1 if err else 0
+            self.stdout, self.stderr = b"", err
+
+    def fake_secret_tool(args, data=None, timeout=30):
+        calls.append(args)
+        return Done(answers[min(len(calls) - 1, 1)])
+
+    now = [1000.0]
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(shared_secrets, "_secret_tool", fake_secret_tool)
+    assert key_module._secret_service_running() is False
+    now[0] += 30
+    assert key_module._secret_service_running() is False
+    assert len(calls) == 1, "not asked again within the minute"
+    now[0] += 31
+    assert key_module._secret_service_running() is True
+    now[0] += 3600
+    assert key_module._secret_service_running() is True
+    assert len(calls) == 2, "running is kept"

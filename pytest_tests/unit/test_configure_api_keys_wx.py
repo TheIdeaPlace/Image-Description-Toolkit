@@ -124,6 +124,65 @@ def test_ok_saves_under_the_selected_provider(env, monkeypatch):
     assert dlg._selected_api_key_provider() == "openai", "selection stays on the row"
 
 
+# --------------------------------------------------------------------------- #
+# A credential store that refuses the key (#562)                                #
+# --------------------------------------------------------------------------- #
+
+def _fake_store(monkeypatch, name, accepts):
+    import idt_core.keys as keys
+    saved = []
+    monkeypatch.setattr(keys, "credential_store_name", lambda: name)
+    monkeypatch.setattr(keys, "set_api_key",
+                        lambda p, k: saved.append((p, k)) or accepts)
+    return saved
+
+
+def test_a_refused_key_is_not_written_to_the_config_file(env, monkeypatch):
+    dlg, _cfg, _wx, _ = env
+    _fake_store(monkeypatch, "the Secret Service", accepts=False)
+    dlg.configs.setdefault("image_describer", {})["api_keys"] = {"openai": "old"}
+    assert dlg._store_key("openai", "new") is False
+    assert dlg.configs["image_describer"]["api_keys"] == {"openai": "old"}
+
+
+def test_an_accepted_key_removes_the_config_copy(env, monkeypatch):
+    dlg, _cfg, _wx, _ = env
+    saved = _fake_store(monkeypatch, "Windows Credential Manager", accepts=True)
+    dlg.configs.setdefault("image_describer", {})["api_keys"] = {"openai": "old"}
+    assert dlg._store_key("openai", "new") is True
+    assert saved == [("openai", "new")]
+    assert "openai" not in dlg.configs["image_describer"].get("api_keys", {})
+
+
+def test_without_a_store_the_key_goes_to_the_config_file(env, monkeypatch):
+    dlg, _cfg, _wx, _ = env
+    saved = _fake_store(monkeypatch, "", accepts=False)
+    assert dlg._store_key("openai", " ne\nw ") is True
+    assert saved == [], "no store: set_api_key is never tried"
+    assert dlg.configs["image_describer"]["api_keys"]["openai"] == "new", \
+        "cleaned as the store's copy would be"
+
+
+def test_a_refused_key_says_so_and_keeps_the_row(env, monkeypatch):
+    dlg, cfg, wx, _ = env
+    import shared.wx_common as common
+    _fake_store(monkeypatch, "the Secret Service", accepts=False)
+    errors, warnings = [], []
+    monkeypatch.setattr(common, "show_error",
+                        lambda parent, msg, title="Error": errors.append((msg, title)))
+    monkeypatch.setattr(common, "show_warning",
+                        lambda parent, msg, *a, **k: warnings.append(msg))
+    _select(dlg, "openai")
+    _capture_dialog(monkeypatch, cfg, wx, result=wx.ID_OK, key="typed")
+    dlg.on_add_api_key(None)
+    assert errors == [("The key wasn't saved: the Secret Service didn't accept it. "
+                       "If it's locked, unlock it and add the key again.",
+                       "Key Not Saved")]
+    assert warnings == []
+    assert dlg._selected_api_key_provider() == "openai"
+    assert "typed" not in str(dlg.configs.get("image_describer", {}))
+
+
 def test_enter_in_the_key_box_presses_ok(env):
     """#478: paste the key, press Enter. No button was the default, so Enter
     did nothing. Windows sends Enter to the default button; a real key press

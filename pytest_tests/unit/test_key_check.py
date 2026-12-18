@@ -123,13 +123,14 @@ def test_openai_works_with_little_reasoning_and_completion_tokens():
 
 
 def test_openai_model_is_the_price_tables_cheapest():
-    from idt_core.pricing import KEPT_FOR_OLD_WORKSPACES, PRICES
+    from idt_core.pricing import kept_for_old_workspaces, provider_prices
 
     model = key_check.cheapest_model("openai")
-    table = PRICES["openai"]
-    assert model in table and model not in KEPT_FOR_OLD_WORKSPACES
+    table = provider_prices("openai")
+    kept = kept_for_old_workspaces()
+    assert model in table and model not in kept
     assert all(table[model].input + table[model].output <= p.input + p.output
-               for m, p in table.items() if m not in KEPT_FOR_OLD_WORKSPACES)
+               for m, p in table.items() if m not in kept)
 
 
 def test_unpriced_model_still_works_with_cost_unknown(monkeypatch):

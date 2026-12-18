@@ -120,10 +120,10 @@ def can_test(provider: str) -> bool:
 def cheapest_model(provider: str) -> str:
     """The priced model with the lowest input+output rate, skipping models
     kept only so old workspaces can be costed."""
-    from .pricing import KEPT_FOR_OLD_WORKSPACES, PRICES
+    from .pricing import provider_prices
 
-    table = {m: p for m, p in PRICES.get(provider, {}).items()
-             if m not in KEPT_FOR_OLD_WORKSPACES}
+    table = {m: p for m, p in provider_prices(provider).items()
+             if not p.kept_for_old_records}
     if not table:
         return ""
     return min(table, key=lambda m: (table[m].input + table[m].output, m))

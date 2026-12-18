@@ -38,7 +38,7 @@ def no_keys(monkeypatch):
     from idt_core import keys
     for var in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
         monkeypatch.delenv(var, raising=False)
-    monkeypatch.setattr(keys, "_from_store", lambda name: None)
+    monkeypatch.setattr(keys, "_store", lambda: None)
     monkeypatch.setattr(keys, "_from_legacy_file", lambda name: None)
     return keys
 

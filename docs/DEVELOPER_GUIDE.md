@@ -214,7 +214,34 @@ Provider-agnostic, wx-free, and the backing for three surfaces: `idt chat`, the 
 
 ### `keys.py`
 
-`resolve_api_key(provider)` — the single key resolver. Order: environment variable, then `image_describer_config.json` → `api_keys` (case-insensitive), then legacy `claude.txt` / `openai_api_key.txt`. Replaced five divergent lookups, one of which checked only the config file and so broke Summarize & Compact for anyone using an environment variable.
+`resolve_api_key(provider)` — the single key resolver. Order: environment variable, then the system's credential store, then `image_describer_config.json` → `api_keys` (case-insensitive), then legacy `claude.txt` / `openai_api_key.txt`. Replaced five divergent lookups, one of which checked only the config file and so broke Summarize & Compact for anyone using an environment variable.
+
+It's a thin layer over app-kit's `theideaplace_appkit.ai.keys` and `ai.secrets` (TheIdeaPlace/app-kit#51), shared with The Chat Place. app-kit does the environment and the store; IDT passes its config file and legacy files as `extra_sources`, so `key_source()` still says "environment", "credential store", "config file" or "legacy file".
+
+- **The store** is built by `_store()` (None when the computer has none).
+  - Windows: app-kit's `SecretStore("Image Description Toolkit", user_name="idt")`, Credential Manager target `Image Description Toolkit/<name>`.
+  - macOS: `_MacSecurityToolStore`, the Keychain through the `security` tool, service `Image Description Toolkit`, account `<name>`. Not app-kit's Security-framework store on purpose: a Keychain item trusts the program that created it. IDT's items were made by `/usr/bin/security`, so idt, ImageDescriber and IDT Chat all read them through it with no prompt. Read through the framework, each item would ask each program, once per key, on the UI thread, and items the framework made would ask the other programs and older versions.
+  - Linux: app-kit's `SecretStore`, the Secret Service through `secret-tool`, when it's installed. Otherwise there's no store and `store_api_key` falls back to the config file, as before.
+- **Names** are IDT's: `claude`, `openai`, `ollama.com` (app-kit's `STORE_ENTRIES`). These are the names IDT always used, so keys saved by older versions are read where they are, with nothing to migrate or enter again. On Windows and the Mac, a key saved now is also readable by an older IDT. On Linux an older IDT had no store, so it doesn't see a key saved there now.
+- **No key on a command line.** IDT used to save Mac keys with `security add-generic-password -w <key>`. Now the command goes to `security -i` on standard input; a key with spaces, quotes or backslashes is refused rather than quoted. `secret-tool` also gets the key on standard input.
+- **A store that refuses a key** (a locked keyring) makes `store_api_key` return "", not fall back to the config file, where the old stored key would still outrank it.
+- **Key reads run where they're called**, including on the wx UI thread in the key dialogs. That's quick on Windows and through `security` on a Mac. On Linux, a locked keyring's unlock prompt holds the dialog until it's answered.
+- Tests replace `_store` (a `FakeStore`, or `lambda: None`), fake the `security` tool, or point `_CRED_SERVICE` at a scratch name for the real Windows store and, on macOS CI, the real Keychain.
+
+### `pricing.py`
+
+What descriptions cost, for `idt stats`, ImageDescriber's cost meter and Test Key. The prices are app-kit's one table, `theideaplace_appkit.ai.prices` (`prices.json`), shared with The Chat Place; IDT keeps no table of its own.
+
+- `rates_for(model)` — (input, output) USD per million tokens now, or None. A promotional price is used until it ends, then the list price after it. A dated snapshot is priced as its model.
+- `estimate(provider, model, input, output)` — (cost or None, note); the note says why there's no cost ("no charge", "Ollama plan", "your plan", "ChatGPT plan", "no price"). `NO_PER_TOKEN_CHARGE` is app-kit's plus Codex.
+- `cost_of(model, input, output, one_request=False)` — for totals over many descriptions (`idt stats`): standard rates, never a long-context rate.
+- `format_dollars(amount)` — app-kit's `cost_words(style=FIGURES)`: "0.096 cents", "2.1 cents", "$1.24", and "less than 0.0001 cents" below that (never scientific notation).
+- `CostMeter`, `running_cost` — the batch window's running total.
+- `provider_prices(provider)`, `kept_for_old_workspaces()` — the table for one provider, and models priced only so old workspaces can be costed.
+
+`idt stats` prices every description at today's prices, as it always has, not at the price in force when it was described.
+
+**Keeping prices current.** app-kit's weekly Model prices workflow compares `prices.json` with Anthropic's and OpenAI's pricing pages and keeps an issue open in app-kit while they differ. A price fix goes into app-kit, then IDT's pinned app-kit commit (in all four requirements files) moves to it. IDT's weekly app-kit prices workflow (`.github/workflows/appkit-prices.yml`) compares the pinned `prices.json` with app-kit's main and keeps an issue open in IDT while the pin is behind. A model added to IDT's Claude or OpenAI list needs its price in app-kit first: `test_pricing_and_price_check.py` fails until it has one.
 
 ### `embedder.py`
 

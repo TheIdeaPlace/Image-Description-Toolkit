@@ -1883,8 +1883,8 @@ class ConfigureDialog(wx.Dialog):
         previous = self._selected_api_key_provider()
         self.api_keys_list.Clear()
         # Remembered for the buttons: looking a source up again on every
-        # arrow press would run the Keychain's `security` tool per key press
-        # on a Mac.
+        # arrow press would read the system's credential store per key press
+        # (the Keychain's `security` tool on a Mac, `secret-tool` on Linux).
         self._api_key_sources = {}
         known = set()
         for label, canonical in ApiKeyEditDialog.PROVIDER_CHOICES:
@@ -1944,9 +1944,18 @@ class ConfigureDialog(wx.Dialog):
         removed — the store outranks the config in resolution order, so a
         stale config copy would be both a leak and a lie.
         """
-        from idt_core.keys import credential_store_name, set_api_key
+        from idt_core.keys import clean_key, credential_store_name, set_api_key
 
-        if credential_store_name() and set_api_key(canonical, api_key):
+        # The same cleaning set_api_key does, so a key with a pasted line
+        # break works from the config file too.
+        api_key = clean_key(api_key)
+        if credential_store_name():
+            if not set_api_key(canonical, api_key):
+                # The store refused it (a locked keyring whose prompt was
+                # dismissed, say). Writing the config file instead would be
+                # reported as saved while the old stored key, read first,
+                # kept being used (#562).
+                return False
             if self._purge_config_key(canonical):
                 self._save_image_describer_config()
             return True
@@ -1965,8 +1974,10 @@ class ConfigureDialog(wx.Dialog):
         """Replace an unrecognised provider's key where it lives: in the
         config file, under the same name. The credential store would hide it
         (only known providers are read from there) and nothing would use it."""
+        from idt_core.keys import clean_key
+
         config = self.configs.setdefault("image_describer", {})
-        config.setdefault("api_keys", {})[name] = api_key
+        config.setdefault("api_keys", {})[name] = clean_key(api_key)
         self._save_image_describer_config()
 
     def on_add_api_key(self, event):
@@ -1992,8 +2003,18 @@ class ConfigureDialog(wx.Dialog):
             dialog.Destroy()
         if provider and not self._is_known_provider(provider):
             self._store_unrecognised_key(provider, new_key)
-        else:
-            self._store_key(new_provider, new_key)
+        elif not self._store_key(new_provider, new_key):
+            from idt_core.keys import credential_store_name
+            from shared.wx_common import show_error
+            self.api_keys_list.SetFocus()
+            show_error(
+                self,
+                f"The key wasn't saved: {credential_store_name()} didn't accept it. "
+                f"If it's locked, unlock it and add the key again.",
+                "Key Not Saved")
+            # The selection never moved, so focus is back on the same row.
+            self.api_keys_list.SetFocus()
+            return
         self._abandon_key_test()
         self._reload_provider_api_keys()
         self.load_api_keys()

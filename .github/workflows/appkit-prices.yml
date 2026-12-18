@@ -1,0 +1,88 @@
+name: app-kit prices
+
+# IDT's prices come from app-kit's prices.json, at the app-kit commit pinned in
+# requirements.txt. app-kit's own weekly Model prices workflow keeps that table
+# in step with the providers' pricing pages, but a fix there reaches IDT only
+# when the pin moves. Every Monday, after app-kit's check, this compares the
+# pinned prices.json with app-kit's main and keeps one issue up to date:
+# opened when they differ, closed when the pin catches up.
+
+on:
+  schedule:
+    - cron: "0 16 * * 1"   # Mondays, 16:00 UTC (app-kit's check runs at 14:00)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: appkit-prices
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Compare the pinned price table with app-kit's main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: "app-kit's price table has moved on since IDT's pin"
+        run: |
+          set -euo pipefail
+          file=python/theideaplace_appkit/ai/prices.json
+          pin=$(grep -o 'app-kit/archive/[0-9a-f]\{40\}' requirements.txt | head -n 1 | cut -d/ -f3)
+          test -n "$pin"
+          # app-kit is public, so these need no token of its own.
+          curl -fsSL "https://raw.githubusercontent.com/TheIdeaPlace/app-kit/$pin/$file" -o pinned.json
+          curl -fsSL "https://raw.githubusercontent.com/TheIdeaPlace/app-kit/main/$file" -o main.json
+          label=appkit-prices
+          gh label create "$label" --color FBCA04 \
+            --description "IDT's app-kit pin is behind app-kit's prices" 2>/dev/null || true
+          open=$(gh issue list --label "$label" --state open --json number --jq '.[0].number')
+          # Only the prices count: app-kit's weekly check moves "checked" and
+          # "pages" without changing any price.
+          # -e: a renamed "models" would be null on both sides and read as a match.
+          jq -eS .models pinned.json > pinned.models.json
+          jq -eS .models main.json > main.models.json
+          if cmp -s pinned.models.json main.models.json; then
+            if [ -n "$open" ]; then
+              gh issue comment "$open" --body "The pinned app-kit commit ($pin) has the same prices as app-kit's main again."
+              gh issue close "$open" --reason completed
+            fi
+            echo "Prices match app-kit's main."
+            exit 0
+          fi
+          {
+            echo "app-kit's prices on main differ from the ones at IDT's pinned app-kit commit \`$pin\`, so \`idt stats\`, ImageDescriber's cost meter and Test Key are using older prices."
+            echo
+            echo "To fix: move the app-kit commit in \`requirements.txt\`, \`idt/requirements.txt\`, \`imagedescriber/requirements.txt\` and \`chatapp/requirements.txt\` to app-kit's main, and run the tests."
+            echo
+            echo '```diff'
+            diff -u --label pinned --label main pinned.models.json main.models.json | head -n 200 || true
+            echo '```'
+            echo
+            echo "_Checked by the [app-kit prices workflow]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)._"
+          } > body.md
+          if [ -n "$open" ]; then
+            # An edit notifies nobody, so a comment says when the difference
+            # has changed since the issue last described it.
+            # GitHub may store the body with CRLFs or trailing spaces, and the
+            # run link changes every week; neither is a change in prices. The
+            # diff is labelled, so it has no file times that differ every run.
+            norm() { tr -d '\r' | sed -e '/^_Checked by/d' -e 's/[[:space:]]*$//'; }
+            old=$(gh issue view "$open" --json body --jq .body | norm)
+            new=$(norm < body.md)
+            if [ "$old" != "$new" ]; then
+              gh issue edit "$open" --body-file body.md
+              gh issue comment "$open" --body "app-kit's prices have changed again since this issue was opened or last updated. The description now has the current difference."
+              echo "Updated issue #$open"
+            else
+              echo "Issue #$open already describes this difference."
+            fi
+          else
+            gh issue create --title "$TITLE" --label "$label" --body-file body.md
+          fi

@@ -32,7 +32,7 @@ Most people never need to open a settings file. ImageDescriber's **Tools → Con
   - Linux: `~/.config/IDT`
 - The defaults that ship with IDT sit beside the programs, and are only used for anything you haven't changed. On Windows the installer puts them in `C:\idt\scripts`. Don't edit those: every upgrade replaces them.
 - Configure, the Prompt Editor and Import Configuration all save to your settings folder. What you save there is what ImageDescriber and the command line use.
-- API keys saved in Configure go to Windows Credential Manager or the macOS Keychain, not into a file.
+- API keys saved in Configure go to Windows Credential Manager, the macOS Keychain or the Secret Service on Linux, not into a file.
 - The command line follows Configure's default provider, model and prompt style. It also has a small settings file of its own, `~/.idt/config.json`, which holds only the defaults you set with `idt config --set` (those win for the command line), plus the workspace folder and a few other values. `idt config` shows and changes it.
 
 ---
@@ -174,18 +174,18 @@ Claude (through the API) and OpenAI need an API key. Ollama, Claude Code, Apple 
 
 ### Saving a key
 
-The easy way is ImageDescriber's **Configure → API Keys** tab: arrow to the provider, choose **Add Key** (it reads **Replace Key** when the provider already has one) and paste the key. IDT saves it in Windows Credential Manager or the macOS Keychain, under the name "Image Description Toolkit". ImageDescriber, IDT Chat and the command line all use it.
+The easy way is ImageDescriber's **Configure → API Keys** tab: arrow to the provider, choose **Add Key** (it reads **Replace Key** when the provider already has one) and paste the key. IDT saves it in Windows Credential Manager, the macOS Keychain or the Secret Service on Linux, under the name "Image Description Toolkit". ImageDescriber, IDT Chat and the command line all use it.
 
 **Test Key** on the same tab checks the selected provider's key with one short request and shows the result in the **Test result** box. For Claude and OpenAI that request costs a small fraction of a cent on your account; for Ollama web search it is one web search. It tests the key IDT would actually use, so if an environment variable outranks the saved key, the environment variable's key is the one tested.
 
-On a system with no credential store (Linux), Configure saves the key in the `api_keys` section of `image_describer_config.json` instead.
+On Linux without `secret-tool` (the libsecret-tools package), there is no credential store, and Configure saves the key in the `api_keys` section of `image_describer_config.json` instead.
 
 ### Where IDT looks for a key
 
 IDT uses the first key it finds, in this order:
 
 1. An environment variable: `ANTHROPIC_API_KEY` for Claude, `OPENAI_API_KEY` for OpenAI, `OLLAMA_API_KEY` for Ollama web search.
-2. Windows Credential Manager or the macOS Keychain: where Configure saves keys.
+2. Windows Credential Manager, the macOS Keychain or the Secret Service on Linux: where Configure saves keys.
 3. The `api_keys` section of `image_describer_config.json`. Older versions of ImageDescriber saved keys there.
 4. A plain text key file from older versions: `claude.txt` or `anthropic.txt` for Claude, `openai_api_key.txt` or `openai.txt` for OpenAI. IDT looks in the current folder and, for the installed programs, in the folder that holds the program. The file must contain only the key, with nothing else in it.
 
@@ -201,7 +201,7 @@ ImageDescriber's **Tools** menu has both.
 
 **Export Configuration** saves a zip file holding the three settings files IDT is using: your own copies where you have saved settings, and the shipped defaults otherwise. Use it to back up your settings or to move them to another computer.
 
-- It does not include API keys kept in Windows Credential Manager or the macOS Keychain. Add those again on the other computer.
+- It does not include API keys kept in Windows Credential Manager, the macOS Keychain or the Secret Service on Linux. Add those again on the other computer.
 - It does include any keys in the `api_keys` section of `image_describer_config.json`. Keep the zip private if you have any there.
 - It does not include the command line's `~/.idt/config.json`. Copy that file yourself if you want it.
 
