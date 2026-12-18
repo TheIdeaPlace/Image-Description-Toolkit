@@ -43,7 +43,11 @@ jobs:
           gh label create "$label" --color FBCA04 \
             --description "IDT's app-kit pin is behind app-kit's prices" 2>/dev/null || true
           open=$(gh issue list --label "$label" --state open --json number --jq '.[0].number')
-          if cmp -s pinned.json main.json; then
+          # Only the prices count: app-kit's weekly check moves "checked" and
+          # "pages" without changing any price.
+          jq -S .models pinned.json > pinned.models.json
+          jq -S .models main.json > main.models.json
+          if cmp -s pinned.models.json main.models.json; then
             if [ -n "$open" ]; then
               gh issue comment "$open" --body "The pinned app-kit commit ($pin) has the same prices as app-kit's main again."
               gh issue close "$open" --reason completed
@@ -52,19 +56,31 @@ jobs:
             exit 0
           fi
           {
-            echo "app-kit's \`prices.json\` on main differs from the copy at IDT's pinned app-kit commit \`$pin\`, so \`idt stats\`, ImageDescriber's cost meter and Test Key are using older prices."
+            echo "app-kit's prices on main differ from the ones at IDT's pinned app-kit commit \`$pin\`, so \`idt stats\`, ImageDescriber's cost meter and Test Key are using older prices."
             echo
             echo "To fix: move the app-kit commit in \`requirements.txt\`, \`idt/requirements.txt\`, \`imagedescriber/requirements.txt\` and \`chatapp/requirements.txt\` to app-kit's main, and run the tests."
             echo
             echo '```diff'
-            diff -u pinned.json main.json | head -n 200 || true
+            diff -u pinned.models.json main.models.json | head -n 200 || true
             echo '```'
             echo
             echo "_Checked by the [app-kit prices workflow]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)._"
           } > body.md
           if [ -n "$open" ]; then
-            gh issue edit "$open" --body-file body.md
-            echo "Updated issue #$open"
+            # An edit notifies nobody, so a comment says when the difference
+            # has changed since the issue last described it.
+            # GitHub may store the body with CRLFs or trailing spaces, and the
+            # run link changes every week; neither is a change in prices.
+            norm() { tr -d '\r' | sed -e '/^_Checked by/d' -e 's/[[:space:]]*$//'; }
+            old=$(gh issue view "$open" --json body --jq .body | norm)
+            new=$(norm < body.md)
+            if [ "$old" != "$new" ]; then
+              gh issue edit "$open" --body-file body.md
+              gh issue comment "$open" --body "app-kit's prices have changed again since this issue was opened or last updated. The description now has the current difference."
+              echo "Updated issue #$open"
+            else
+              echo "Issue #$open already describes this difference."
+            fi
           else
             gh issue create --title "$TITLE" --label "$label" --body-file body.md
           fi

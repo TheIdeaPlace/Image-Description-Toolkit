@@ -1946,7 +1946,13 @@ class ConfigureDialog(wx.Dialog):
         """
         from idt_core.keys import credential_store_name, set_api_key
 
-        if credential_store_name() and set_api_key(canonical, api_key):
+        if credential_store_name():
+            if not set_api_key(canonical, api_key):
+                # The store refused it (a locked keyring whose prompt was
+                # dismissed, say). Writing the config file instead would be
+                # reported as saved while the old stored key, read first,
+                # kept being used (#562).
+                return False
             if self._purge_config_key(canonical):
                 self._save_image_describer_config()
             return True
@@ -1992,8 +1998,17 @@ class ConfigureDialog(wx.Dialog):
             dialog.Destroy()
         if provider and not self._is_known_provider(provider):
             self._store_unrecognised_key(provider, new_key)
-        else:
-            self._store_key(new_provider, new_key)
+        elif not self._store_key(new_provider, new_key):
+            from idt_core.keys import credential_store_name
+            from shared.wx_common import show_error
+            self.api_keys_list.SetFocus()
+            show_error(
+                self,
+                f"The key wasn't saved: {credential_store_name()} didn't accept it.",
+                "Key Not Saved")
+            # The selection never moved, so focus is back on the same row.
+            self.api_keys_list.SetFocus()
+            return
         self._abandon_key_test()
         self._reload_provider_api_keys()
         self.load_api_keys()

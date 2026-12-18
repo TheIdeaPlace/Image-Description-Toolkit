@@ -14,13 +14,14 @@
 
 **Costs: prices and keys shared with The Chat Place**
 - Prices now come from one table shared with The Chat Place (app-kit's `theideaplace_appkit.ai.prices`). `idt stats`, ImageDescriber's cost meter and Test Key all use it. IDT's own copy is gone, and so is IDT's weekly price check: app-kit checks the shared table against Anthropic's and OpenAI's pricing pages every week, and a new weekly check opens an issue in IDT when its copy of app-kit falls behind.
-- gpt-5.6-sol is charged OpenAI's list price, $5 per million input tokens and $30 per million output tokens. Its promotional price of $4 and $20 ended on November 30, 2026, and IDT kept using it (#526).
+- gpt-5.6-sol is charged OpenAI's list price, $5 per million input tokens and $30 per million output tokens. Its promotional price of $4 and $20 ended on November 29, 2026, and IDT kept using it (#526).
 - A very small cost reads "less than 0.0001 cents". It used to read "6e-05 cents", which a screen reader says as "6 e minus 05 cents" (#556).
 - Other costs read the same as before, for example "0.096 cents", "2.1 cents" and "$1.24".
 - API keys are found and kept by app-kit's shared code too, in the same order as before: the environment, then the system's credential store, then the settings file, then old key files. Keys you saved before stay where they are and keep working. Nothing has to be entered again.
 - On a Mac, a key you save no longer appears on a command line while it's being saved, where another program could see it. It's kept in the Keychain as before, and no new permission prompts appear.
-- On Linux, keys are saved to the Secret Service when `secret-tool` is installed. Without it, they're saved in the settings file, as before.
-- When the credential store refuses a key, for example a locked keyring, IDT Chat says the key wasn't saved. It used to save it in the settings file instead, where the old stored key still took priority.
+- On Linux, keys are saved to the Secret Service when `secret-tool` is installed and a keyring is running. Without them, for example over SSH or in WSL, keys are saved in the settings file, as before. The API keys lists check whether a key is in the keyring without unlocking it, so a locked keyring doesn't hold up the window.
+- Spaces and line breaks inside a pasted key are taken out before it's saved. No provider's key has them, and on a Mac the Keychain refused a key with one.
+- When the credential store refuses a key, for example a locked keyring, IDT Chat and ImageDescriber's Configure say the key wasn't saved. They used to save it in the settings file instead and report success, while the old stored key still took priority (#562).
 
 **Claude Code: a sturdier lookup and a cleaner environment**
 - The Claude Code provider now finds `claude` and checks its sign-in through app-kit's shared `cli_agents` module, as The Chat Place does.

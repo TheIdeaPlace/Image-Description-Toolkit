@@ -182,19 +182,62 @@ class _MacSecurityToolStore:
         return done.returncode == 0
 
 
+#: Whether the Secret Service answered, checked once per process (None: not yet).
+_secret_service_state: Optional[bool] = None
+
+
+def _secret_service_running() -> bool:
+    """Whether Linux's Secret Service answers, not just whether ``secret-tool``
+    is installed. With the tool but no service (WSL, an SSH session, a desktop
+    without a keyring daemon) every save would fail and no key could be kept
+    anywhere; treated as no store, keys go to the config file as before.
+
+    One ``secret-tool search`` for an entry nobody has, without ``--unlock``,
+    so a locked keyring answers without a prompt. Nothing found is exit 1 and
+    no message; a missing service is a D-Bus error on standard error."""
+    global _secret_service_state
+    if _secret_service_state is None:
+        try:
+            done = _secrets._secret_tool(
+                ["search", "service", _CRED_SERVICE, "account", "idt-service-check"],
+                timeout=5)
+            _secret_service_state = (done.returncode == 0
+                                     or not (done.stderr or b"").strip())
+        except Exception:  # noqa: BLE001 - didn't run or timed out: no service
+            _secret_service_state = False
+    return _secret_service_state
+
+
 def _store():
     """IDT's store, or None when this computer has none (Linux without
-    ``secret-tool``): app-kit's ``SecretStore`` on Windows and Linux, the
-    ``security`` tool on a Mac (see :class:`_MacSecurityToolStore`). Built on
-    each call: it holds no state beyond its names, and tests change
-    ``_CRED_SERVICE``."""
+    ``secret-tool`` or a running Secret Service): app-kit's ``SecretStore`` on
+    Windows and Linux, the ``security`` tool on a Mac (see
+    :class:`_MacSecurityToolStore`). Built on each call: it holds no state
+    beyond its names, and tests change ``_CRED_SERVICE``."""
     try:
         if sys.platform == "darwin":
             return _MacSecurityToolStore(_CRED_SERVICE)
         store = _secrets.SecretStore(_CRED_SERVICE, user_name=_CRED_USER)
-        return store if store.available() else None
+        if not store.available():
+            return None
+        if sys.platform != "win32" and not _secret_service_running():
+            return None
+        return store
     except Exception:  # noqa: BLE001 - a store that can't be set up is no store
         return None
+
+
+class _PresenceOnly:
+    """A store that says whether a key is there without reading it, for
+    :func:`key_source`. On Linux reading a locked keyring raises an unlock
+    prompt and waits up to two minutes, on the UI thread of a settings
+    window; ``has`` never prompts and gives up after five seconds."""
+
+    def __init__(self, store):
+        self._store = store
+
+    def load(self, name: str) -> Optional[str]:
+        return "kept" if self._store.has(name) else None
 
 
 def credential_store_name() -> str:
@@ -300,12 +343,24 @@ def key_source(provider: str) -> Optional[str]:
     One of "environment", "credential store", "config file", "legacy file",
     or None when no key is found. Asks app-kit with the same arguments as
     :func:`resolve_api_key`, so a UI can't show a different answer than
-    resolution uses.
+    resolution uses. On Linux the store is only asked whether the key is
+    there (:class:`_PresenceOnly`), so a locked keyring doesn't hold up the
+    settings window with an unlock prompt.
     """
     name = _canonical(provider)
     if name not in ENV_VARS:
         return None
-    return _shared_keys.key_source(name, _store(), _EXTRA_SOURCES)
+    store = _store()
+    if store is not None and sys.platform not in ("win32", "darwin"):
+        store = _PresenceOnly(store)
+    return _shared_keys.key_source(name, store, _EXTRA_SOURCES)
+
+
+def _clean_key(value) -> str:
+    """The key as typed or pasted, with every space and line break taken out.
+    No provider's key holds one, and one pasted inside a key (a wrapped line)
+    made the Mac's Keychain tool refuse it, reported as the Keychain's fault."""
+    return "".join((value or "").split())
 
 
 # ---------------------------------------------------------------------------
@@ -320,7 +375,7 @@ def set_api_key(provider: str, value: str) -> bool:
     value.
     """
     name = _canonical(provider)
-    value = (value or "").strip()
+    value = _clean_key(value)
     if name not in ENV_VARS or not value:
         return False
     store = _store()
@@ -361,7 +416,7 @@ def store_api_key(provider: str, value: str) -> str:
     the person would be told it was saved.
     """
     name = _canonical(provider)
-    value = (value or "").strip()
+    value = _clean_key(value)
     if not name or not value:
         return ""
 

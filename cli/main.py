@@ -2917,9 +2917,15 @@ def cmd_prompts(args):
 #: against the providers' pricing pages.
 from idt_core import pricing as _pricing  # noqa: E402
 
-#: Read-only view of idt_core.pricing for tests and scripts; `idt stats`
-#: prices through _pricing.cost_of, so changing this changes nothing.
-STATS_COST_TABLE = _pricing.flat_prices()
+def __getattr__(name):
+    """``STATS_COST_TABLE``: a read-only view of idt_core.pricing for tests and
+    scripts; `idt stats` prices through _pricing.cost_of, so changing it
+    changes nothing. Built when asked for (PEP 562), not at import, so a
+    missing or broken prices.json fails `idt stats`, not `idt version` and
+    every other command."""
+    if name == "STATS_COST_TABLE":
+        return _pricing.flat_prices()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 #: Descriptions that aren't AI output and cost nothing: a web page's alt text,
 #: saved as a description by `idt download` and ImageDescriber's download.

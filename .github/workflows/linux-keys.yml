@@ -1,0 +1,88 @@
+name: "Keys on Linux"
+
+# IDT keeps API keys in the Secret Service on Linux, through secret-tool, and
+# decides whether that store is there by asking it once (keys.py,
+# _secret_service_running). That reading of secret-tool's exit code and
+# standard error is IDT's own, so it runs here against the real tool: with no
+# session bus, with a bus but no keyring, and under gnome-keyring, where a key
+# makes a real round trip. app-kit's own CI covers SecretStore itself.
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'idt_core/keys.py'
+      - 'pytest_tests/unit/test_api_key_resolution.py'
+      - 'requirements.txt'
+      - '.github/workflows/linux-keys.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'idt_core/keys.py'
+      - 'pytest_tests/unit/test_api_key_resolution.py'
+      - 'requirements.txt'
+      - '.github/workflows/linux-keys.yml'
+  workflow_dispatch:
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  linux-keys:
+    name: "Secret Service on Linux"
+    runs-on: ubuntu-latest
+    # A keyring prompt nobody can answer would otherwise wait for six hours.
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      # gnome-keyring comes after the "absent" steps: once installed, D-Bus
+      # starts it on demand, and a bus would always have a service.
+      - name: Install secret-tool and D-Bus
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libsecret-tools dbus-daemon
+          if [ -e /usr/share/dbus-1/services/org.freedesktop.secrets.service ]; then
+            echo "Something already provides the Secret Service:" >&2
+            cat /usr/share/dbus-1/services/org.freedesktop.secrets.service >&2
+            exit 1
+          fi
+
+      - name: No session bus at all (an SSH session)
+        env:
+          IDT_REAL_SECRET_SERVICE: absent
+        run: |
+          unset DBUS_SESSION_BUS_ADDRESS
+          python -m pytest -q --no-cov -p no:cacheprovider \
+            pytest_tests/unit/test_api_key_resolution.py
+
+      - name: A bus but no keyring (WSL, a bare window manager)
+        env:
+          IDT_REAL_SECRET_SERVICE: absent
+        run: >-
+          dbus-run-session -- python -m pytest -q --no-cov -p no:cacheprovider
+          pytest_tests/unit/test_api_key_resolution.py
+
+      - name: Install gnome-keyring
+        run: sudo apt-get install -y --no-install-recommends gnome-keyring
+
+      - name: gnome-keyring running
+        env:
+          IDT_REAL_SECRET_SERVICE: running
+        run: >-
+          dbus-run-session -- sh -c
+          'printf ci | gnome-keyring-daemon --unlock --components=secrets > /dev/null
+          && python -m pytest -q --no-cov -p no:cacheprovider
+          pytest_tests/unit/test_api_key_resolution.py'

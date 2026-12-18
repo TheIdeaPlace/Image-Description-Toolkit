@@ -16,6 +16,7 @@ key lookups.
 """
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -45,6 +46,8 @@ def clean_environment(monkeypatch, tmp_path):
     # Neutralise the OS credential store too: once someone stores a real key
     # via the settings UI, these tests would otherwise start reading it.
     monkeypatch.setattr(key_module, "_store", lambda: None)
+    # The Secret Service check is cached per process; each test starts unchecked.
+    monkeypatch.setattr(key_module, "_secret_service_state", None)
     monkeypatch.chdir(tmp_path)
     return tmp_path
 
@@ -415,6 +418,34 @@ class TestMacKeychainForReal:
         assert key_module.resolve_api_key("claude") is None
 
 
+@pytest.mark.skipif(not os.environ.get("IDT_REAL_SECRET_SERVICE"),
+                    reason="the real Secret Service, on the Linux CI job")
+class TestLinuxSecretServiceForReal:
+    """The real secret-tool, on linux-keys.yml's job, which runs this class
+    twice: IDT_REAL_SECRET_SERVICE=absent with no service on the session bus,
+    and =running under gnome-keyring. The service check is IDT's own reading
+    of secret-tool's exit code and standard error, so it's proven here."""
+
+    def test_the_store_is_there_only_when_the_service_is(self, scratch_store, config_keys):
+        running = os.environ["IDT_REAL_SECRET_SERVICE"] == "running"
+        assert key_module._secret_service_running() is running
+        if not running:
+            assert key_module.credential_store_name() == ""
+            config_keys({"claude": "from-config"})
+            assert key_module.resolve_api_key("claude") == "from-config"
+            return
+        assert key_module.credential_store_name() == "the Secret Service"
+        assert key_module.key_source("claude") is None
+        assert key_module.store_api_key("claude", "sk-ant-linux-roundtrip-0000") == \
+            "credential store"
+        try:
+            assert key_module.resolve_api_key("claude") == "sk-ant-linux-roundtrip-0000"
+            assert key_module.key_source("claude") == "credential store"
+        finally:
+            assert key_module.delete_api_key("claude") is True
+        assert key_module.key_source("claude") is None
+
+
 class TestStoreResolutionOrder:
     def test_environment_beats_the_store(self, monkeypatch, fake_store):
         monkeypatch.setenv("ANTHROPIC_API_KEY", "from-env")
@@ -536,8 +567,14 @@ class TestStorePerPlatform:
         monkeypatch.setattr(key_module.sys, "platform", "darwin")
         assert key_module.resolve_api_key("openai") == "sk-proj-older"
 
-    @pytest.mark.parametrize("value", ['sk-has"quote', "sk-has space", "sk-back\\slash",
-                                       "sk-new\nline"])
+    def test_mac_spaces_and_line_breaks_inside_a_key_are_taken_out(
+            self, monkeypatch, real_store, fake_security):
+        keychain, _runs = fake_security
+        monkeypatch.setattr(key_module.sys, "platform", "darwin")
+        assert key_module.set_api_key("claude", " sk-ant-wrapped\n part ") is True
+        assert keychain[("Image Description Toolkit", "claude")] == "sk-ant-wrappedpart"
+
+    @pytest.mark.parametrize("value", ['sk-has"quote', "sk-back\\slash", "sk-café"])
     def test_mac_refuses_a_key_the_tool_cannot_take(self, monkeypatch, real_store,
                                                     fake_security, value):
         keychain, runs = fake_security
@@ -575,11 +612,68 @@ class TestStorePerPlatform:
 
         assert key_module.credential_store_name() == "the Secret Service"
         assert key_module.store_api_key("openai", "sk-proj-secret") == "credential store"
-        args, data = runs[0]
+        assert runs[0][0][0] == "search", "first, once: is the Secret Service there"
+        args, data = next(run for run in runs if run[0][0] == "store")
         assert data == b"sk-proj-secret"
         assert not any("sk-proj-secret" in a for a in args), "never on the command line"
         assert args[-4:] == ["service", "Image Description Toolkit", "account", "openai"]
         assert key_module.resolve_api_key("openai") == "sk-from-keyring"
+
+    def test_linux_secret_tool_without_a_running_service_is_no_store(
+            self, monkeypatch, real_store, config_keys):
+        """WSL, an SSH session, a desktop with no keyring daemon: secret-tool is
+        there but nothing answers. Keys go to the config file, as without it."""
+        calls = []
+
+        class Done:
+            returncode = 1
+            stdout = b""
+            stderr = (b"secret-tool: The name org.freedesktop.secrets was not provided "
+                      b"by any .service files")
+
+        def fake_secret_tool(args, data=None, timeout=30):
+            calls.append(list(args))
+            return Done()
+
+        monkeypatch.setattr(key_module.sys, "platform", "linux")
+        monkeypatch.setattr(shared_secrets.shutil, "which", lambda name: "/usr/bin/secret-tool")
+        monkeypatch.setattr(shared_secrets, "_secret_tool", fake_secret_tool)
+        config_keys({"claude": "from-config"})
+        assert key_module.credential_store_name() == ""
+        assert key_module.resolve_api_key("claude") == "from-config"
+        assert key_module.key_source("claude") == "config file"
+        assert len(calls) == 1, "the service is checked once per process"
+        assert calls[0][0] == "search" and "--unlock" not in calls[0]
+
+    def test_linux_a_check_that_times_out_is_no_store(self, monkeypatch, real_store):
+        def fake_secret_tool(args, data=None, timeout=30):
+            raise shared_secrets.SecretStoreError("secret-tool didn't run: TimeoutExpired")
+
+        monkeypatch.setattr(key_module.sys, "platform", "linux")
+        monkeypatch.setattr(shared_secrets.shutil, "which", lambda name: "/usr/bin/secret-tool")
+        monkeypatch.setattr(shared_secrets, "_secret_tool", fake_secret_tool)
+        assert key_module.credential_store_name() == ""
+
+    def test_linux_key_source_never_reads_the_keyring(self, monkeypatch, real_store):
+        """A settings window asks only whether the key is there: a lookup of a
+        locked keyring raises an unlock prompt and waits up to two minutes."""
+        calls = []
+
+        class Found:
+            returncode = 0
+            stdout = b"[/org/freedesktop/secrets/collection/login/7]\n"
+            stderr = b""
+
+        def fake_secret_tool(args, data=None, timeout=30):
+            calls.append((list(args), timeout))
+            return Found()
+
+        monkeypatch.setattr(key_module.sys, "platform", "linux")
+        monkeypatch.setattr(shared_secrets.shutil, "which", lambda name: "/usr/bin/secret-tool")
+        monkeypatch.setattr(shared_secrets, "_secret_tool", fake_secret_tool)
+        assert key_module.key_source("openai") == "credential store"
+        assert [args[0] for args, _t in calls] == ["search", "search"]
+        assert all(t <= 5 for _a, t in calls)
 
     def test_linux_without_secret_tool_has_no_store(self, monkeypatch, real_store,
                                                     config_keys):
@@ -729,6 +823,8 @@ class TestDeleteAndPlatforms:
         monkeypatch.setattr(key_module, "_store", _REAL_STORE)
         monkeypatch.setattr(key_module.sys, "platform", platform)
         monkeypatch.setattr(shared_secrets.shutil, "which", lambda name: secret_tool)
+        # The Secret Service answering is its own test (a service that's missing).
+        monkeypatch.setattr(key_module, "_secret_service_state", True)
         assert key_module.credential_store_name() == expected
 
     def test_platforms_without_a_store_resolve_and_delete_to_nothing(self, monkeypatch):

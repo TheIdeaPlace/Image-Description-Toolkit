@@ -51,7 +51,7 @@ def test_every_offered_openai_model_has_a_price():
 
 def test_gpt_5_6_sol_is_charged_the_pricing_pages_price_now():
     """#526: the page says $5 / $30 since the promotional $4 / $20 ended on
-    November 30, 2026; IDT's own table still had $4 / $20."""
+    November 29, 2026 (10:00 UTC); IDT's own table still had $4 / $20."""
     assert pricing.rates_for("gpt-5.6-sol") == (5.0, 30.0)
     before = shared.rates_for("gpt-5.6-sol", as_of=datetime(2026, 11, 1, tzinfo=timezone.utc))
     assert (before.input, before.output) == (4, 20)
@@ -195,3 +195,17 @@ def test_idt_runs_no_price_check_of_its_own():
     here would file issues against a table IDT no longer has."""
     assert not (_ROOT / "tools" / "check_model_prices.py").exists()
     assert not (_ROOT / ".github" / "workflows" / "model-prices.yml").exists()
+
+
+def test_the_cli_reads_no_prices_until_asked(monkeypatch):
+    """A missing or broken prices.json fails `idt stats`, not `idt version`:
+    importing the CLI doesn't build the table, asking for it does."""
+    from cli import main as cli_main
+
+    assert "STATS_COST_TABLE" not in vars(cli_main)
+    asked = []
+    monkeypatch.setattr(pricing, "flat_prices", lambda: asked.append(1) or {"m": (1.0, 2.0)})
+    assert cli_main.STATS_COST_TABLE == {"m": (1.0, 2.0)}
+    assert asked == [1]
+    with pytest.raises(AttributeError):
+        cli_main.NO_SUCH_THING
