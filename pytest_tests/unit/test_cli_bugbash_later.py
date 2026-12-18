@@ -183,7 +183,7 @@ def test_stdin_mode_embeds(tmp_path, idt_home, monkeypatch):
     ("trip", True), ("my trip", True),
     ("./trip", False), (".\\trip", False), ("sub/trip", False), ("sub\\trip", False),
     ("~/trip", False), ("~", False), ("trip.idtw", False),
-    ("D:trip", False), ("D:\\trip", False), ("my.trip", True), ("trip.", True),
+    ("D:trip", os.name != "nt"), ("D:\\trip", False), ("my.trip", True), ("trip.", True),
 ])
 def test_bare_name_is_what_was_typed(typed, bare):
     assert cli_main._is_bare_workspace_name(typed) is bare
