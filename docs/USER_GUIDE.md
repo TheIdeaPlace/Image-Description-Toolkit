@@ -587,10 +587,10 @@ idt export <source> [--format {html|csv|txt}] [--quiet]
 | Format | Description |
 |---|---|
 | `html` (default) | Accessible HTML report with skip navigation, landmark regions, image thumbnails, and full descriptions. Works without JavaScript. |
-| `csv` | Spreadsheet-compatible; one row per described image, holding its active description. Columns: image, subfolder, source\_path, description, model, provider, prompt\_name, created, input\_tokens, output\_tokens, description\_count |
+| `csv` | Spreadsheet-compatible; one row per description, so an image described three times has three rows. Columns: image, subfolder, source\_path, description, model, provider, prompt\_name, created, input\_tokens, output\_tokens, description\_count, description\_number and active (`yes` for the description ImageDescriber shows for the image, else `no`) |
 | `txt` | Plain text, with every description of every described image |
 
-The HTML report also shows every description of each image. Only the CSV is limited to the active one; `description_count` says how many the image has.
+All three formats have every description of each image. To keep one row per image in a spreadsheet, filter the `active` column to `yes`. Claude is named `claude` in every export, in `idt combine` and in `idt show --json`, whichever tool made the description; the command line used to record it as `anthropic`.
 
 Reports are saved to `<workspace>.idtw/reports/`, as `descriptions.html`, `descriptions.csv` or `descriptions.txt`. Exporting again replaces the earlier file of that format.
 

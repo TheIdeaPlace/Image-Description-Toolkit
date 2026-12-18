@@ -33,6 +33,7 @@ __all__ = [
     "is_text_media_type",
     "capabilities_for",
     "display_name",
+    "stored_name",
     "list_providers",
     "can_chat",
     "chat_providers",
@@ -339,6 +340,14 @@ def display_name(provider_name: str) -> str:
     """
     caps = capabilities_for(provider_name)
     return caps.display_name or (provider_name or "").strip().title()
+
+
+def stored_name(provider_name: str) -> str:
+    """The one name a provider is recorded and exported under: the registry's
+    ("anthropic" -> "claude"), so the command line and ImageDescriber agree
+    (#464). An unregistered name comes back as it was, trimmed."""
+    caps = capabilities_for(provider_name)
+    return caps.provider if caps is not _UNKNOWN else (provider_name or "").strip()
 
 
 #: How a provider is written where a person types it (``--provider``). Keys are

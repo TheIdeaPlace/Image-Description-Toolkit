@@ -10,7 +10,9 @@ HTML design priorities:
   - Image src attributes use relative paths back to source directory
   - Readable by sighted users too: clean minimal CSS, high contrast
 
-CSV: one row per image, suitable for spreadsheets and downstream scripts.
+CSV: for a workspace, one row per description, with an "active" column for
+the one shown for each image (#464); for an older .idt project, one row per
+image with its active description. Suitable for spreadsheets and scripts.
 """
 from __future__ import annotations
 
@@ -23,7 +25,7 @@ from pathlib import Path
 from .description_text import strip_usage_line
 from .markdown_html import markdown_to_safe_html
 from .project import Project
-from .providers.registry import display_name
+from .providers.registry import display_name, stored_name
 
 # ------------------------------------------------------------------ #
 # HTML export                                                          #
@@ -264,7 +266,7 @@ def export_csv(project: Project, filename: str = "descriptions.csv") -> Path:
                 str(item.source_path),
                 strip_usage_line(desc.text) if desc else "",
                 desc.model if desc else "",
-                desc.provider if desc else "",
+                stored_name(desc.provider) if desc else "",
                 desc.prompt_name if desc else "",
                 desc.timestamp if desc else "",
                 desc.input_tokens if desc else "",
@@ -431,28 +433,33 @@ def export_workspace_csv(ws, filename: str = "descriptions.csv") -> Path:
 
     with open(out_path, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
+        # One row per description, as the text and HTML reports have every
+        # description (#464); "active" marks the one ImageDescriber shows.
         writer.writerow([
             "image", "subfolder", "source_path",
             "description", "model", "provider",
             "prompt_name", "created",
             "input_tokens", "output_tokens",
-            "description_count",
+            "description_count", "description_number", "active",
         ])
         for item in items:
-            desc = item.active_description
-            writer.writerow([
-                item.image,
-                item.subfolder or "",
-                item.source_path,
-                strip_usage_line(desc.text) if desc else "",
-                desc.model if desc else "",
-                desc.provider if desc else "",
-                desc.prompt_name if desc else "",
-                _ws_when(desc) if desc else "",
-                desc.input_tokens if desc else "",
-                desc.output_tokens if desc else "",
-                len(item.descriptions),
-            ])
+            active = item.active_description
+            for number, desc in enumerate(item.descriptions, 1):
+                writer.writerow([
+                    item.image,
+                    item.subfolder or "",
+                    item.source_path,
+                    strip_usage_line(desc.text),
+                    desc.model,
+                    stored_name(desc.provider),
+                    desc.prompt_name,
+                    _ws_when(desc),
+                    desc.input_tokens if desc.input_tokens is not None else "",
+                    desc.output_tokens if desc.output_tokens is not None else "",
+                    len(item.descriptions),
+                    number,
+                    "yes" if desc is active else "no",
+                ])
     return out_path
 
 
