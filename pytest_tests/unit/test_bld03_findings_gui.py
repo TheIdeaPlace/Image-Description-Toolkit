@@ -118,7 +118,9 @@ def test_escape_backs_out_of_the_message(monkeypatch, answer, goes_on):
 def test_no_processing_command_keeps_its_own_copy_of_the_message():
     source = (_ROOT / "imagedescriber" / "imagedescriber_wx.py").read_text(encoding="utf-8")
     assert source.count("Before processing") == 1
-    assert source.count("self._ask_before_choosing_bundle()") >= 2
+    # One helper asks, after Processing Options (#569); both batch commands call it.
+    assert source.count("self._ask_before_choosing_bundle()") == 1
+    assert source.count("self._save_new_workspace_before_processing()") >= 2
 
 
 # ----- --showgui scans subfolders, as idt describe does ----- #
