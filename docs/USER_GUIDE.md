@@ -688,15 +688,15 @@ idt combine <directory> [options]
 | `--format {csv\|tsv}` | `csv` | Output format |
 | `--sort {date\|file\|timestamp}` | `timestamp` | Sort order |
 
-Each described image gives one row, with its active description. The columns are file, source\_path, workspace, description, model, provider, prompt\_name, timestamp, metadata\_context, input\_tokens, output\_tokens and alt\_text.
+Each described image gives one row, with its active description. The columns are file, source\_path, workspace, description, model, provider, prompt\_name, timestamp, metadata\_context, input\_tokens, output\_tokens, alt\_text and photo\_date. photo\_date is when the photo was taken: its EXIF DateTimeOriginal, else DateTimeDigitized, else DateTime, else the file's modified date.
 
 What the sorts do:
 
 - `timestamp` sorts by when each description was made.
 - `file` sorts by file name.
-- `date` does not use the photo's EXIF date. It sorts by the `metadata_context` text, which is the place name `--geocode` added, and by when the description was made for rows without one. So it groups rows by place, alphabetically, rather than by when the photos were taken.
+- `date` sorts by when each photo was taken (the photo\_date column), oldest first. Photos with no date come last.
 
-A description can run over several lines, and those line breaks stay inside its field. Programs that read CSV properly, such as Excel or Python's `csv` module, handle that. Line-based tools such as `sort` or `cut` see each line separately.
+A description can run over several lines. In CSV, those line breaks stay inside its quoted field; programs that read CSV properly, such as Excel or Python's `csv` module, handle that. In TSV, each description is on one line, with its line breaks and tabs turned into spaces and nothing put in quotes, so line-based tools such as `sort` and `cut` work on it. Use CSV to keep a description's line breaks.
 
 ---
 
@@ -2029,7 +2029,7 @@ If you have descriptions spread across many workspace bundles—for example, one
 idt combine ~/Pictures --output all-photos.csv --sort file
 ```
 
-The CSV has one row per described image, with its active description: file name, source path, workspace, description text, model, provider, prompt name, timestamp, metadata context, token counts and alt text. See [idt combine](#idt-combine--merge-multiple-projects) for what each sort does.
+The CSV has one row per described image, with its active description: file name, source path, workspace, description text, model, provider, prompt name, timestamp, metadata context, token counts, alt text and the date the photo was taken. See [idt combine](#idt-combine--merge-multiple-projects) for what each sort does.
 
 ---
 

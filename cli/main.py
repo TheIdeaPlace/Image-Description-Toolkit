@@ -2234,6 +2234,55 @@ def cmd_export(args):
 # combine                                                              #
 # ------------------------------------------------------------------ #
 
+def _photo_date(item, desc=None) -> str:
+    """When the picture was taken, as ISO text, for `combine --sort date`
+    (#463). In order: the date `idt describe` recorded on the item (EXIF
+    DateTimeOriginal, then DateTimeDigitized, then DateTime, then the file's
+    modified time); the same date ImageDescriber recorded with the
+    description (it keeps it in the description's metadata, which a bundle
+    holds in ``extra``); an EXIF date or modified time an older ImageDescriber
+    saved on the item; the picture file's modified time. "" when there's none
+    (the file is gone)."""
+    from datetime import datetime
+
+    meta = getattr(item, "metadata", None)
+    if isinstance(meta, dict) and meta.get("datetime_iso"):
+        return str(meta["datetime_iso"])
+    for holder in (getattr(desc, "extra", None), getattr(desc, "metadata", None)):
+        if isinstance(holder, dict):
+            inner = holder.get("metadata", holder)
+            if isinstance(inner, dict) and inner.get("datetime_iso"):
+                return str(inner["datetime_iso"])
+    if getattr(item, "exif_datetime", None):
+        return str(item.exif_datetime)
+    mtime = getattr(item, "file_mtime", None)
+    if not isinstance(mtime, (int, float)):
+        # --no-metadata runs, downloads and video frames record no date.
+        try:
+            mtime = Path(item.source_path).stat().st_mtime
+        except (OSError, TypeError, ValueError, AttributeError):
+            mtime = None
+    if isinstance(mtime, (int, float)):
+        try:
+            return datetime.fromtimestamp(mtime).isoformat()
+        except (OverflowError, OSError, ValueError):
+            pass
+    return ""
+
+
+def _tsv_field(value):
+    """A TSV field on one line: each run of line breaks and tabs becomes one
+    space. Backslashes are left alone, so Windows paths read as they are; CSV
+    is the format that keeps a description's line breaks."""
+    if not isinstance(value, str) or not _TSV_BREAKS.search(value):
+        return value
+    return re.sub(f" *(?:{_TSV_BREAKS.pattern})+ *", " ", value).strip()
+
+
+#: Tab, and every character str.splitlines() breaks a line at.
+_TSV_BREAKS = re.compile(r"[\t\n\v\f\r\x1c-\x1e\x85\u2028\u2029]")
+
+
 def cmd_combine(args):
     """
     Merge descriptions from multiple .idt/ projects into a single CSV or TSV.
@@ -2270,6 +2319,7 @@ def cmd_combine(args):
             "input_tokens": desc.input_tokens or "",
             "output_tokens": desc.output_tokens or "",
             "alt_text": getattr(item, "alt_text", "") or "",
+            "photo_date": _photo_date(item, desc),
         })
 
     # New-style .idtw bundles
@@ -2300,30 +2350,44 @@ def cmd_combine(args):
         print(f"No described images found under: {root}")
         return
 
-    # Sort by timestamp or metadata date
     sort_key = args.sort
     if sort_key == "date":
-        rows.sort(key=lambda r: r.get("metadata_context", "") or r.get("timestamp", ""))
+        # When the photo was taken (#463); pictures with no date go last, and
+        # pictures taken at the same moment in the order they were described.
+        rows.sort(key=lambda r: (not r["photo_date"], r["photo_date"], r["timestamp"]))
     elif sort_key == "file":
         rows.sort(key=lambda r: r["file"].lower())
     else:
         rows.sort(key=lambda r: r["timestamp"])
 
     delimiter = "\t" if args.format == "tsv" else ","
+    if args.format == "tsv":
+        # One record per line, so `sort` and `cut` work on it (#462). CSV keeps
+        # line breaks inside its quoted fields, as the format allows.
+        rows = [{k: _tsv_field(v) for k, v in row.items()} for row in rows]
+
+    # TSV has no quoting: a description quoting a sign ("Open") is written as
+    # it reads, not wrapped in quotes with the inner ones doubled.
+    style = (dict(delimiter="\t", quoting=csv.QUOTE_NONE, quotechar=None)
+             if args.format == "tsv" else dict(delimiter=delimiter))
+
+    def _write(stream, lineterminator="\r\n"):
+        writer = csv.DictWriter(stream, fieldnames=list(rows[0].keys()),
+                                lineterminator=lineterminator, **style)
+        writer.writeheader()
+        writer.writerows(rows)
 
     if args.output:
         out_path = Path(args.output).resolve()
         with open(out_path, "w", newline="", encoding="utf-8") as f:
-            writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()), delimiter=delimiter)
-            writer.writeheader()
-            writer.writerows(rows)
+            # TSV is for line tools, which would keep a CR on the last column;
+            # CSV keeps its standard CR LF.
+            _write(f, lineterminator="\n" if args.format == "tsv" else "\r\n")
         print(f"Combined {len(rows)} descriptions → {out_path}")
     else:
-        # Stdout
-        import sys as _sys
-        writer = csv.DictWriter(_sys.stdout, fieldnames=list(rows[0].keys()), delimiter=delimiter)
-        writer.writeheader()
-        writer.writerows(rows)
+        # Text-mode stdout turns "\n" into the system's line ending; "\r\n" came
+        # out as CR CR LF on Windows and left a CR on each line elsewhere.
+        _write(sys.stdout, lineterminator="\n")
 
 
 # ------------------------------------------------------------------ #
@@ -3649,12 +3713,16 @@ Supported providers:
     p_combine.add_argument("--output", metavar="FILE",
                            help="Output file (default: stdout)")
     p_combine.add_argument("--format", choices=["csv", "tsv"], default="csv",
-                           help="Output format (default: csv)")
+                           help="Output format (default: csv). In TSV, each description "
+                                "is on one line, with its line breaks and tabs turned into "
+                                "spaces, so sort and cut work on it. CSV keeps line breaks "
+                                "inside quoted fields")
     p_combine.add_argument("--sort", choices=["date", "file", "timestamp"],
                            default="timestamp",
                            help="Sort order (default: timestamp, when each description was "
-                                "made). 'date' sorts by the place name from --geocode, not "
-                                "by when the photo was taken")
+                                "made). 'date' sorts by when the photo was taken (its EXIF "
+                                "date, else the file's date; the photo_date column), with "
+                                "undated photos last")
     p_combine.set_defaults(func=cmd_combine)
 
     # ---------------------------------------------------------------- #

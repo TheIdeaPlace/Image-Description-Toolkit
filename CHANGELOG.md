@@ -28,6 +28,15 @@
 - Spaces and line breaks inside a pasted key are taken out before it's saved. No provider's key has them, and on a Mac the Keychain refused a key with one.
 - When the credential store refuses a key, for example a locked keyring, IDT Chat and ImageDescriber's Configure say the key wasn't saved. They used to save it in the settings file instead and report success, while the old stored key still took priority (#562).
 
+**`idt combine`: TSV one record per line, and `--sort date` by when the photo was taken (#462, #463)**
+- In TSV output, each description is now on one line: its line breaks and tabs become spaces, and nothing is put in quotes. A multi-line description used to spread one record over several lines, so `idt combine <folder> --format tsv | sort` mixed records up. CSV is unchanged: line breaks stay inside quoted fields.
+- `--sort date` sorts by when each photo was taken, oldest first, with undated photos last. It used to sort by the place name `--geocode` added, else by when the description was made. A new last column, `photo_date`, shows the date it sorts by.
+- Output to the screen ends each line once. On Windows each line ended with an extra carriage return.
+
+**The date a photo was taken is read from the right EXIF field**
+- `idt describe`, and ImageDescriber when it describes a picture, now read EXIF DateTimeOriginal and DateTimeDigitized. They're kept in a separate part of a photo's EXIF data that IDT didn't look in, so IDT fell back to DateTime, which photo editors change whenever they save, or to the file's date. An edited photo could get the date it was edited rather than the date it was taken: in the Date row of HTML reports, in the date recorded with each description, and in `idt combine --sort date`. Pictures described before this keep the date recorded then.
+- The lens is in that part too, so HTML reports now have a Lens row for photos whose EXIF names one.
+
 **Claude Code: a sturdier lookup and a cleaner environment**
 - The Claude Code provider now finds `claude` and checks its sign-in through app-kit's shared `cli_agents` module, as The Chat Place does.
 - The `claude` lookup skips `.cmd` shims and finds Homebrew installs when IDT is started from the Finder.
