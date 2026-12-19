@@ -24,9 +24,9 @@ and the requests count against your ChatGPT plan, not an API account.
 - **Command line:** `idt describe <folder> --provider codex`. Add `--model` to choose a
   model; without it, Codex's default is used. `idt models --provider codex` says whether
   Codex is ready and lists its models.
-- **ImageDescriber:** Codex is in the provider list when the Codex CLI is installed.
-  Refresh AI Models updates its model list. Configure has Codex's thinking and effort
-  settings on the Generation tab.
+- **ImageDescriber:** choose "OpenAI (ChatGPT plan, via Codex)" in the provider list. It's
+  there when the Codex CLI is installed. Refresh AI Models updates its model list.
+  Configure has its thinking and effort settings on the Generation tab.
 - **The model list comes from Codex itself,** so new models appear without an IDT update.
   Only models that take pictures are listed.
 - **Billing stays on the subscription.** Before every picture, IDT checks that Codex is
@@ -36,6 +36,22 @@ and the requests count against your ChatGPT plan, not an API account.
   OpenAI API, it's stopped at once, and `idt describe` stops the whole run.
 - **Codex describes only.** It isn't offered for chat, and its answer arrives whole, not
   word by word.
+
+### Provider lists say what each provider is and bills
+
+Each company's cloud models come two ways: billed to an API key, or to a subscription you
+already have. The provider lists in ImageDescriber and IDT Chat now say which:
+
+- OpenAI (API key)
+- OpenAI (ChatGPT plan, via Codex)
+- Claude (API key)
+- Claude (Claude plan, via Claude Code)
+
+They used to read OpenAI, Codex, Claude and Claude Code. Ollama, Apple Intelligence,
+Windows AI and MLX keep their names. Your saved settings and workspaces aren't affected,
+and the command line's `--provider` names (`openai`, `codex`, `claude`, `claude-code`)
+are unchanged
+([#578](https://github.com/TheIdeaPlace/Image-Description-Toolkit/issues/578)).
 
 ### Exports agree with each other
 
