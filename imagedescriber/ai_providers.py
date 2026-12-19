@@ -2371,7 +2371,6 @@ def get_available_providers() -> Dict[str, AIProvider]:
 #: table lives in idt_core's registry so IDT Chat, which does not import this
 #: module, shows the same names (#578).
 from idt_core.providers.registry import PICKER_PROVIDERS as _PICKER_PROVIDERS  # noqa: E402
-from idt_core.providers.registry import picker_label as provider_label  # noqa: E402,F401
 
 #: Providers hidden from pickers when they cannot run on this machine. MLX
 #: needs Apple Silicon; Claude Code needs the `claude` CLI installed; Apple
@@ -2391,19 +2390,13 @@ def provider_key(value: str) -> str:
     names pickers showed before #578 ("Claude Code", "Codex", "OpenAI") still
     resolve, through the registry's aliases.
     """
-    text = (value or "").strip()
-    for key, label in _PICKER_PROVIDERS:
-        if text == label or text.lower() == key:
-            return key
-    # Anything else resolves through the registry's alias table, so an alias
-    # added there reaches the GUI too. The one GUI key that differs from the
-    # registry's canonical name is Ollama Cloud's.
-    from idt_core.providers.registry import capabilities_for
+    # One conversion, the registry's: labels, keys and aliases all resolve there.
+    # The one GUI key that differs from the registry's canonical name is Ollama
+    # Cloud's.
+    from idt_core.providers.registry import picker_key
 
-    canonical = capabilities_for(text).provider
-    if canonical == "unknown":
-        return text.lower()
-    return {"ollama cloud": "ollama_cloud"}.get(canonical, canonical)
+    key = picker_key(value)
+    return {"ollama cloud": "ollama_cloud"}.get(key, key)
 
 
 def provider_uses_prompt(provider: str) -> bool:

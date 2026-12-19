@@ -90,5 +90,9 @@ def test_imagedescriber_pickers_use_the_table(monkeypatch):
     assert ai_providers.provider_picker_choices() == EXPECTED
     for key, label in EXPECTED:
         assert ai_providers.provider_key(label) == key
-        assert ai_providers.provider_label(key) == label
     assert ai_providers.provider_key("Ollama Cloud") == "ollama_cloud"
+    assert ai_providers.provider_key("ollama_cloud") == "ollama_cloud"
+    # Names pickers showed before #578 still resolve.
+    for old, key in (("Claude Code", "claude-code"), ("Codex", "codex"),
+                     ("OpenAI", "openai"), ("Claude", "claude"), ("anthropic", "claude")):
+        assert ai_providers.provider_key(old) == key

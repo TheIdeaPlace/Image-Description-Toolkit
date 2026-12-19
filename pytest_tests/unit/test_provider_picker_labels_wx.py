@@ -158,6 +158,9 @@ def test_followup_opens_on_the_original_provider_and_returns_its_key(frame, save
     try:
         assert dlg.provider_choice.GetStringSelection() == shown
         assert dlg.get_values()["provider"] == saved
+        # The "Original:" line names the provider as the list does.
+        labels = [w.GetLabel() for w in dlg.GetChildren() if isinstance(w, wx.StaticText)]
+        assert any(label.startswith(f"Original: {shown} - ") for label in labels), labels
     finally:
         dlg.Destroy()
 

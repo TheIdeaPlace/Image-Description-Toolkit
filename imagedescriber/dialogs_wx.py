@@ -594,7 +594,9 @@ class FollowupQuestionDialog(wx.Dialog):
         original_model_display = _display_model(made_with_provider, made_with_model)
         original_label = wx.StaticText(
             self,
-            label=f"Original: {_display_provider(made_with_provider)} - {original_model_display}"
+            # The picker's name for the provider, so the line matches the list
+            # below it (#578).
+            label=f"Original: {_provider_label(made_with_provider)} - {original_model_display}"
         )
         original_label.SetFont(original_label.GetFont().MakeItalic())
         model_sizer.Add(original_label, 0, wx.ALL, 5)
@@ -711,7 +713,7 @@ class FollowupQuestionDialog(wx.Dialog):
         """Refresh the description text below the model choice widget."""
         if not hasattr(self, 'model_desc_text'):
             return
-        provider = _provider_key(self.provider_choice.GetStringSelection())
+        provider = self._selected_provider()
         selection = self.model_combo.GetSelection()
         model_id = ""
         if selection != wx.NOT_FOUND:
@@ -1154,9 +1156,11 @@ class ProcessingOptionsDialog(wx.Dialog):
             from ai_providers import provider_picker_choices
         except ImportError:
             from imagedescriber.ai_providers import provider_picker_choices
-        provider_keys = [key for key, _ in provider_picker_choices()]
+        # One call, so the keys and the names shown always line up.
+        picker_choices = provider_picker_choices()
+        provider_keys = [key for key, _ in picker_choices]
         self.provider_choice = wx.Choice(
-            panel, choices=[label for _, label in provider_picker_choices()]
+            panel, choices=[label for _, label in picker_choices]
         )
         # Set from default_provider in config (case-insensitive match).
         # Looked up in the list actually built, not a fixed {name: index} map —

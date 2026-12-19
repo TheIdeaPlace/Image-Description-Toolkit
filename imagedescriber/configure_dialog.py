@@ -515,7 +515,6 @@ from shared.number_entry import (NUMBER_TYPES, validate_number,  # noqa: E402
                                  spoken_range, VIDEO_INTERVAL_RANGE,
                                  SCENE_THRESHOLD_RANGE)
 from idt_core.providers.registry import typed_name as typed_provider_name  # noqa: E402
-from idt_core.providers.registry import display_name as provider_display_name  # noqa: E402,F401
 from idt_core.providers.registry import picker_label as provider_picker_label  # noqa: E402
 
 
