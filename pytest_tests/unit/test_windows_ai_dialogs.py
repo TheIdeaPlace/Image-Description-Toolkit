@@ -100,7 +100,7 @@ def test_processing_options_offers_the_kinds_and_says_the_prompt_isnt_used(frame
         assert dlg.prompt_choice.IsEnabled() and dlg.custom_prompt_input.IsEnabled()
 
         # And back: the note goes as soon as the provider takes a prompt.
-        dlg.provider_choice.SetStringSelection("Claude")
+        dlg.provider_choice.SetStringSelection("Claude (API key)")
         dlg.populate_models_for_provider()
         assert dlg.prompt_label.GetLabel() == "P&rompt style:"
         assert dlg.custom_prompt_label.GetLabel() == "Enter a c&ustom prompt to override the selected style:"
@@ -130,7 +130,7 @@ def test_a_followup_to_a_windows_ai_description_uses_another_provider(frame):
         frame, "windows-ai", "accessible", "preview", _CONFIG, cached_ollama_models=[],
         available_providers=["ollama", "openai", "windows-ai"])
     try:
-        assert "windows-ai" not in _strings(dlg.provider_choice)
+        assert "Windows AI" not in _strings(dlg.provider_choice)
         values = dlg.get_values()
         assert values["provider"] == "ollama"
         assert values["model"] != "accessible"
@@ -147,7 +147,7 @@ def test_the_followup_fallback_list_leaves_it_out(frame):
     dlg = dialogs_wx.FollowupQuestionDialog(
         frame, "openai", "gpt-5.2", "preview", _CONFIG, cached_ollama_models=[])
     try:
-        assert "windows-ai" not in _strings(dlg.provider_choice)
+        assert "Windows AI" not in _strings(dlg.provider_choice)
         assert dlg.get_values()["provider"] == "openai"
     finally:
         dlg.Destroy()

@@ -88,10 +88,18 @@ def test_default_provider_values_are_plain_names():
         type("Stub", (), {"_get_ollama_models": lambda self: [], "configs": {}})())
     info = meta["AI Model Settings"]["default_provider"]
     assert configure_dialog._display_value(info, "ollama") == "Ollama"
-    assert configure_dialog._display_value(info, "openai") == "OpenAI"
-    assert configure_dialog._display_value(info, "claude-code") == "Claude Code"
+    # The names every provider list shows (#578).
+    assert configure_dialog._display_value(info, "openai") == "OpenAI (API key)"
+    assert configure_dialog._display_value(info, "codex") == "OpenAI (ChatGPT plan, via Codex)"
+    assert configure_dialog._display_value(info, "claude") == "Claude (API key)"
+    assert configure_dialog._display_value(info, "claude-code") == \
+        "Claude (Claude plan, via Claude Code)"
     # and what is picked is saved as the key
-    assert configure_dialog._choice_value(info, "Claude Code") == "claude-code"
+    for key in ("openai", "codex", "claude", "claude-code"):
+        assert configure_dialog._choice_value(
+            info, configure_dialog._display_value(info, key)) == key
+    # in picker order: each company's providers together
+    assert info["choices"][:5] == ["ollama", "openai", "codex", "claude", "claude-code"]
 
 
 def test_prompt_styles_are_the_files_prompts_in_order():
@@ -225,13 +233,13 @@ def test_prompt_editor_names_its_boxes_and_has_no_key_field(wx_app):
         assert not hasattr(dlg, "api_key_text")
 
         # A provider that needs a key says where to add one; Ollama says nothing.
-        dlg.provider_combo.SetStringSelection("openai")
+        dlg.provider_combo.SetStringSelection("OpenAI (API key)")
         dlg.on_provider_changed(None)
         assert dlg.key_note_text.IsShown()
         assert "API Keys tab" in dlg.key_note_text.GetValue()
         assert dlg.key_note_text.AcceptsFocusFromKeyboard()     # Tab reaches it
         assert _accessible_name(dlg.key_note_text) == "API key"
-        dlg.provider_combo.SetStringSelection("ollama")
+        dlg.provider_combo.SetStringSelection("Ollama")
         dlg.on_provider_changed(None)
         assert not dlg.key_note_text.IsShown()
 
@@ -290,8 +298,10 @@ def test_processing_options_names_the_model_description(wx_app):
         frame.Destroy()
 
 
-@pytest.mark.parametrize("saved, shown", [("ollama", "Ollama"), ("claude-code", "Claude Code"),
-                                          ("openai", "OpenAI")])
+@pytest.mark.parametrize("saved, shown", [
+    ("ollama", "Ollama"), ("claude-code", "Claude (Claude plan, via Claude Code)"),
+    ("openai", "OpenAI (API key)"), ("claude", "Claude (API key)"),
+    ("codex", "OpenAI (ChatGPT plan, via Codex)")])
 def test_change_setting_shows_the_provider_by_name_and_saves_the_key(wx_app, saved, shown):
     info = _metadata()["AI Model Settings"]["default_provider"]
     dlg = configure_dialog.SettingEditDialog(None, "default_provider", saved, info)

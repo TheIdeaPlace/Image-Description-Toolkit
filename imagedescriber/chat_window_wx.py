@@ -194,7 +194,8 @@ class ChatDialog(wx.Dialog):
         except ImportError:
             from imagedescriber.ai_providers import provider_picker_choices
         # Labels map back to keys through _provider_key(), not .lower():
-        # "Claude Code" is the label for the "claude-code" key.
+        # "Claude (Claude plan, via Claude Code)" is the label for the
+        # "claude-code" key (#578).
         self.provider_choice = wx.Choice(
             self, choices=[label for _, label in provider_picker_choices(needs_prompt=True,
                                                                          needs_chat=True)],

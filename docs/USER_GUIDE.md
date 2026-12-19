@@ -33,6 +33,8 @@ IDT includes three standalone applications that share the same AI provider infra
 | Windows AI (on-device) | `Windows-AI` | `Windows-AI` | Local | No | Windows 11 24H2+, Copilot+ PC |
 | MLX (Apple Silicon) | — | `mlx` | Local | No | ImageDescriber only, macOS Apple Silicon |
 
+In ImageDescriber and IDT Chat, provider lists name each provider by what it bills: **OpenAI (API key)**, **OpenAI (ChatGPT plan, via Codex)**, **Claude (API key)** and **Claude (Claude plan, via Claude Code)**. The CLI names and saved settings use the names in the table.
+
 ---
 
 ## Part 1: Getting Started
@@ -1241,7 +1243,7 @@ If you add new images to the source folder after loading:
 2. The **Processing Options** dialog appears. It has two tabs, **General** and **AI Model**, and opens on the AI Model tab with the focus on **Provider**. Use Ctrl+Tab to move between the tabs, or Alt+G for General and Alt+I for AI Model. Apply (Alt+A) uses the options without closing the dialog.
 
    **AI Model tab**
-   - **Provider** — Ollama, OpenAI and Claude, plus Claude Code, Codex, Apple Intelligence, Windows AI and MLX on a computer that can run them. A provider that can't run on this computer isn't listed.
+   - **Provider** — Ollama, OpenAI (API key) and Claude (API key), plus OpenAI (ChatGPT plan, via Codex), Claude (Claude plan, via Claude Code), Apple Intelligence, Windows AI and MLX on a computer that can run them. Each company's providers are listed together, and each name says what it bills: an API key, or your ChatGPT or Claude plan. A provider that can't run on this computer isn't listed.
    - **Model name** — Populated from the chosen provider. The box after it describes the selected model.
    - **Prompt style** — Choose a built-in style or one of your own.
    - **Custom prompt** — Optional. Text typed here replaces the prompt style; leave it blank to use the style.
@@ -1290,15 +1292,15 @@ Videos in the folder are automatically extracted to frames before the AI step. T
 
 **Tools → Configure Settings → Generation** controls what IDT asks a model for besides the prompt. Every setting starts on **Automatic**, which uses IDT's default for the provider and model you pick, so most people never need this tab. The command line uses the same saved settings.
 
-Each provider lists only the settings it can use:
+Each provider lists only the settings it can use. A setting's name starts with the provider's name as the provider lists show it, such as "OpenAI (ChatGPT plan, via Codex) effort":
 
 | Provider | Settings |
 |---|---|
 | Ollama | Thinking, temperature, top p, top k, repeat penalty, output limit |
-| OpenAI | Thinking, effort, temperature, top p, output limit |
-| Claude | Thinking, effort, output limit |
-| Claude Code | Thinking, effort, output limit |
-| Codex | Thinking, effort |
+| OpenAI (API key) | Thinking, effort, temperature, top p, output limit |
+| OpenAI (ChatGPT plan, via Codex) | Thinking, effort |
+| Claude (API key) | Thinking, effort, output limit |
+| Claude (Claude plan, via Claude Code) | Thinking, effort, output limit |
 | Apple Intelligence (Mac only) | Temperature, output limit |
 | MLX (Mac only) | Output limit |
 
@@ -1436,11 +1438,11 @@ Because of these, typing one of these letters in the image list doesn't jump to 
 >
 > | CLI name | GUI name | Notes |
 > |---|---|---|
-> | `anthropic` | `claude` | Same provider; Anthropic Claude models |
+> | `anthropic` | `claude` | Same provider; Anthropic Claude models; shown as "Claude (API key)" in pickers |
 > | `ollama` | `ollama` | Same name in both |
-> | `openai` | `openai` | Same name in both |
-> | `claude-code` | `claude-code` | Same name in both; shown as "Claude Code" in pickers |
-> | `codex` | `codex` | Same name in both; shown as "Codex" in pickers |
+> | `openai` | `openai` | Same name in both; shown as "OpenAI (API key)" in pickers |
+> | `claude-code` | `claude-code` | Same name in both; shown as "Claude (Claude plan, via Claude Code)" in pickers |
+> | `codex` | `codex` | Same name in both; shown as "OpenAI (ChatGPT plan, via Codex)" in pickers |
 > | `apple` | `apple` | Same name in both; shown as "Apple Intelligence" in pickers |
 > | `Windows-AI` | `Windows-AI` | Same name in both, in any case (`windows-ai` works too); shown as "Windows AI" in pickers |
 > | — | `mlx` | GUI only; Apple Silicon local models |
@@ -1497,7 +1499,7 @@ Ollama also offers cloud models, whose names end in `-cloud` (or `:cloud`). They
 
 Claude models produce the highest quality, most detailed descriptions. Requires an internet connection and an Anthropic API key.
 
-**CLI provider name:** `anthropic` · **GUI provider name:** `claude`
+**CLI provider name:** `anthropic` · **GUI provider name:** `claude` (shown as **Claude (API key)** in pickers)
 
 **Setup:** In ImageDescriber, choose **Tools → Configure Settings** (on a Mac, **ImageDescriber → Preferences**), go to the **API Keys** tab, select **Claude (Anthropic)** and choose **Add Key**. Or set the `ANTHROPIC_API_KEY` environment variable. See [Setting Up API Keys](#setting-up-api-keys).
 
@@ -1528,7 +1530,7 @@ idt describe ~/Photos --provider anthropic --model claude-opus-5-5 --prompt deta
 
 Requires an OpenAI API key. Good for workflows already integrated with OpenAI.
 
-**CLI and GUI provider name:** `openai`
+**CLI and GUI provider name:** `openai` (shown as **OpenAI (API key)** in pickers)
 
 **Setup:** In ImageDescriber, choose **Tools → Configure Settings** (on a Mac, **ImageDescriber → Preferences**), go to the **API Keys** tab, select **OpenAI** and choose **Add Key**. Or set the `OPENAI_API_KEY` environment variable. See [Setting Up API Keys](#setting-up-api-keys).
 
@@ -1559,7 +1561,7 @@ idt describe ~/Photos --provider openai --model gpt-6-luna
 
 If you pay for Claude Pro or Max, IDT can use that subscription instead of an API key. Requests go through the Claude Code app, so they count against your plan's usage limits and never charge an API account. It works everywhere the other providers do: `idt describe`, `idt chat`, ImageDescriber (describing and chat) and IDT Chat.
 
-**CLI and GUI provider name:** `claude-code` (shown as **Claude Code** in pickers)
+**CLI and GUI provider name:** `claude-code` (shown as **Claude (Claude plan, via Claude Code)** in pickers)
 
 **Setup**
 
@@ -1620,7 +1622,7 @@ idt chat --provider claude-code --model sonnet
 
 If you pay for ChatGPT Plus, Pro or a business plan, IDT can describe pictures with OpenAI's models through that subscription instead of an API key. Requests go through the Codex CLI, so they count against your plan's Codex usage limits and never charge an API account. It works in `idt describe` and in ImageDescriber. It describes pictures only: it isn't offered for chat in `idt chat`, IDT Chat or ImageDescriber's chat window.
 
-**CLI and GUI provider name:** `codex` (shown as **Codex** in pickers)
+**CLI and GUI provider name:** `codex` (shown as **OpenAI (ChatGPT plan, via Codex)** in pickers)
 
 **Setup**
 
@@ -2081,7 +2083,7 @@ for line in sys.stdin:
 
 ## Part 7: IDT Chat
 
-IDT Chat is a standalone chat client for Ollama, Claude, OpenAI, Claude Code (your Claude subscription) and, on a Mac with macOS 27, Apple Intelligence. It is not an image tool — attachments are supported, but the point is the conversation.
+IDT Chat is a standalone chat client for Ollama, OpenAI (API key), Claude (API key), Claude (Claude plan, via Claude Code) and, on a Mac with macOS 27, Apple Intelligence. It is not an image tool — attachments are supported, but the point is the conversation.
 
 It exists because mainstream chat applications are poorly suited to screen reader use. The conversation is a list you arrow through, responses are announced once and completely rather than a token at a time, and every action has a keyboard shortcut.
 
@@ -2092,11 +2094,11 @@ Launch **IDT Chat** from the Start menu (Windows) or from `Applications/IDT/IDTC
 The first time you send a message it asks for a provider and model. Two providers need no API key:
 
 - **Ollama** works with no setup as long as Ollama is running.
-- **apple** runs Apple Intelligence on the Mac itself. No API key, no account, no cost, and images never leave the machine; needs macOS 27 on Apple Silicon and a one-time `sudo fm license`. See [Apple Intelligence — On This Mac](#apple-intelligence--on-this-mac-macos-27-and-later).
+- **Apple Intelligence** runs on the Mac itself. No API key, no account, no cost, and images never leave the machine; needs macOS 27 on Apple Silicon and a one-time `sudo fm license`. See [Apple Intelligence — On This Mac](#apple-intelligence--on-this-mac-macos-27-and-later).
 - **Windows AI** isn't offered: it describes images but can't chat.
-- **claude-code** uses your Claude Pro or Max subscription through the Claude Code app. Sign in once with `claude auth login`; the provider is only listed when Claude Code is installed. See [Claude Code — Your Claude Subscription](#claude-code--your-claude-subscription-windows-and-macos).
+- **Claude (Claude plan, via Claude Code)** uses your Claude Pro or Max subscription through the Claude Code app. Sign in once with `claude auth login`; the provider is only listed when Claude Code is installed. See [Claude Code — Your Claude Subscription](#claude-code--your-claude-subscription-windows-and-macos).
 
-**claude** and **openai** need an API key — see [Setting Up API Keys](#setting-up-api-keys).
+**Claude (API key)** and **OpenAI (API key)** need an API key — see [Setting Up API Keys](#setting-up-api-keys).
 
 **MLX is not offered here, and that is deliberate.** ImageDescriber lists MLX on Apple Silicon and IDT Chat does not, which looks like an oversight and is not. MLX needs Apple's `mlx` and `mlx-vlm` libraries, which would take this app from about 40 MB to around 350 MB — worth paying in ImageDescriber, where describing a folder of photos locally is the whole point, and worth much less for chat, because Ollama now runs several models through MLX on Apple Silicon itself. Chatting with Ollama on a Mac already gets you the Metal acceleration. If you specifically want to chat with an MLX model, use the chat window inside ImageDescriber (**Process → Chat with AI Model**), which offers it. The picker hides MLX rather than listing an option that would fail the moment you chose it.
 

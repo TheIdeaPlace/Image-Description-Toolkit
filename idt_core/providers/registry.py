@@ -35,6 +35,9 @@ __all__ = [
     "display_name",
     "stored_name",
     "list_providers",
+    "PICKER_PROVIDERS",
+    "picker_label",
+    "picker_key",
     "can_chat",
     "chat_providers",
     "supports_attachments",
@@ -364,6 +367,45 @@ def typed_name(provider_name: str) -> str:
     back unchanged.
     """
     return _TYPED_NAMES.get(_canonical(provider_name), provider_name)
+
+
+#: Provider order in the GUI pickers, and the name each picker shows (#578).
+#: The same company's providers sit together, and each says what it bills: an
+#: API key, or the user's ChatGPT or Claude plan through that company's own
+#: command-line app. Display only: saved settings, workspaces, reports and the
+#: command line keep the keys. Ollama first because it is the free local
+#: option the docs tell people to start with.
+PICKER_PROVIDERS: Tuple[Tuple[str, str], ...] = (
+    ("ollama", "Ollama"),
+    ("openai", "OpenAI (API key)"),
+    ("codex", "OpenAI (ChatGPT plan, via Codex)"),
+    ("claude", "Claude (API key)"),
+    ("claude-code", "Claude (Claude plan, via Claude Code)"),
+    ("apple", "Apple Intelligence"),
+    ("windows-ai", "Windows AI"),
+    ("mlx", "MLX"),
+)
+
+
+def picker_label(provider_name: str) -> str:
+    """What a provider picker shows for a provider: "codex" -> "OpenAI (ChatGPT
+    plan, via Codex)". A provider no picker lists gets its display name."""
+    canonical = _canonical(provider_name)
+    for key, label in PICKER_PROVIDERS:
+        if key == canonical:
+            return label
+    return display_name(provider_name)
+
+
+def picker_key(value: str) -> str:
+    """The provider key for a picker label, or for a key or alias as typed:
+    "Claude (Claude plan, via Claude Code)" -> "claude-code". Anything else
+    comes back canonicalised (lowercase, aliases resolved)."""
+    text = (value or "").strip()
+    for key, label in PICKER_PROVIDERS:
+        if text == label:
+            return key
+    return _canonical(text)
 
 
 def list_providers() -> List[str]:

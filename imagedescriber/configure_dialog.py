@@ -148,17 +148,19 @@ def _display_value(setting_info: Dict[str, Any], value: Any) -> Any:
 _AUTO_NOTE = ("Leave it on Automatic to use IDT's default for the model you pick. "
               "A setting a model cannot take is skipped, and the run log says so.")
 
-#: (provider key in the settings file, name shown, settings it takes). Only
-#: what each provider can use is offered (issue #392): a toolkit, not one form
-#: with every knob for every provider.
+#: (provider key in the settings file, name used in its descriptions, settings
+#: it takes), in provider picker order. Only what each provider can use is
+#: offered (issue #392): a toolkit, not one form with every knob for every
+#: provider. The setting names start with the provider's picker label (#578),
+#: "OpenAI (ChatGPT plan, via Codex) effort", so they match the provider lists.
 _GENERATION_PROVIDERS = (
     ("ollama", "Ollama", ("thinking", "temperature", "top_p", "top_k",
                           "repeat_penalty", "max_output_tokens")),
     ("openai", "OpenAI", ("thinking", "effort", "temperature", "top_p",
                           "max_output_tokens")),
+    ("codex", "Codex", ("thinking", "effort")),
     ("claude", "Claude", ("thinking", "effort", "max_output_tokens")),
     ("claude-code", "Claude Code", ("thinking", "effort", "max_output_tokens")),
-    ("codex", "Codex", ("thinking", "effort")),
     ("apple", "Apple Intelligence", ("temperature", "max_output_tokens")),
     ("mlx", "MLX", ("max_output_tokens",)),
 )
@@ -254,12 +256,13 @@ def generation_settings_metadata(include_mac: Optional[bool] = None) -> Dict[str
     if include_mac is None:
         include_mac = sys.platform == "darwin"
     settings: Dict[str, Dict[str, Any]] = {}
-    for provider, label, names in _GENERATION_PROVIDERS:
+    for provider, name, names in _GENERATION_PROVIDERS:
         if provider in _MAC_ONLY_PROVIDERS and not include_mac:
             continue
+        label = provider_picker_label(provider)
         for setting in names:
             settings[f"{label} {_SETTING_NAMES[setting]}"] = _generation_entry(
-                provider, label, setting)
+                provider, name, setting)
     return settings
 
 
@@ -300,12 +303,13 @@ def default_provider_choices(system: Optional[str] = None):
     platform's one just failed later.
     """
     system = system or platform.system()
-    choices = ["ollama", "openai", "claude", "claude-code", "codex"]
-    description = ("Default AI provider to use when processing images. Ollama runs locally, "
-                   "OpenAI and Claude require API keys, Claude Code uses your Claude "
-                   "subscription through the Claude Code app (sign in with 'claude auth login'), "
-                   "and Codex uses your ChatGPT subscription through the Codex CLI (sign in "
-                   "with 'codex login').")
+    # Picker order (#578): each company's providers together.
+    choices = ["ollama", "openai", "codex", "claude", "claude-code"]
+    description = ("Default AI provider to use when processing images. Ollama runs locally. "
+                   "OpenAI (API key) and Claude (API key) use API keys. OpenAI (ChatGPT plan, "
+                   "via Codex) uses your ChatGPT plan through the Codex app (sign in with "
+                   "'codex login'). Claude (Claude plan, via Claude Code) uses your Claude "
+                   "plan through the Claude Code app (sign in with 'claude auth login').")
     if system == "Darwin":
         choices.append("apple")
         description += (" Apple Intelligence runs on this Mac (macOS 27; accept the terms "
@@ -511,7 +515,8 @@ from shared.number_entry import (NUMBER_TYPES, validate_number,  # noqa: E402
                                  spoken_range, VIDEO_INTERVAL_RANGE,
                                  SCENE_THRESHOLD_RANGE)
 from idt_core.providers.registry import typed_name as typed_provider_name  # noqa: E402
-from idt_core.providers.registry import display_name as provider_display_name  # noqa: E402
+from idt_core.providers.registry import display_name as provider_display_name  # noqa: E402,F401
+from idt_core.providers.registry import picker_label as provider_picker_label  # noqa: E402
 
 
 class SettingEditDialog(wx.Dialog):
@@ -863,10 +868,11 @@ class ConfigureDialog(wx.Dialog):
                     "path": ["default_provider"],
                     "type": "choice",
                     "choices": provider_choices,
-                    # Plain names ("Default provider: Ollama", #422); Windows-AI
-                    # as typed: a screen reader says a lowercase "ai" as a word.
+                    # Plain names ("Default provider: Ollama", #422), the ones
+                    # every provider list shows (#578); Windows-AI as typed: a
+                    # screen reader says a lowercase "ai" as a word.
                     "choice_labels": {
-                        p: (typed_provider_name(p) if p == "windows-ai" else provider_display_name(p))
+                        p: (typed_provider_name(p) if p == "windows-ai" else provider_picker_label(p))
                         for p in provider_choices},
                     "description": provider_description
                 },

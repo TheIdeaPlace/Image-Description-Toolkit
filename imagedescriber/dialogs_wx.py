@@ -74,9 +74,13 @@ except ImportError:
 from idt_core.providers.registry import display_name as _display_provider  # noqa: E402
 # "claude-haiku-5-5" -> "Claude Haiku 5.5": the name is what's spoken.
 from idt_core.providers.catalog import model_display_name as _display_model  # noqa: E402
+# What a provider picker shows ("codex" -> "OpenAI (ChatGPT plan, via Codex)"),
+# and the order pickers list providers in (#578).
+from idt_core.providers.registry import picker_label as _provider_label  # noqa: E402
+from idt_core.providers.registry import PICKER_PROVIDERS as _PICKER_PROVIDERS  # noqa: E402
 
 
-# Picker label -> provider key ("Claude Code" -> "claude-code"). Not
+# Picker label -> provider key ("Claude (API key)" -> "claude"). Not
 # .lower(): that only works while every label is its key in title case.
 try:
     from ai_providers import provider_key as _provider_key  # frozen mode
@@ -601,13 +605,24 @@ class FollowupQuestionDialog(wx.Dialog):
         provider_sizer.Add(provider_label, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 5)
         
         # Build provider list; ensure the original provider is always present so
-        # the pre-selection below never silently picks the wrong entry.
-        provider_choices = list(self.available_providers)
-        if self.original_provider and self.original_provider not in provider_choices:
-            provider_choices.insert(0, self.original_provider)
-        self.provider_choice = wx.Choice(self, choices=provider_choices)
-        if not self.provider_choice.SetStringSelection(self.original_provider or "") \
-                and self.provider_choice.GetCount():
+        # the pre-selection below never silently picks the wrong entry. The
+        # list shows picker labels, in picker order; the keys stay behind them
+        # in self._provider_keys, which is what get_values() returns (#578).
+        keys = []
+        for provider in self.available_providers:
+            key = _provider_key(provider)
+            if key not in keys:
+                keys.append(key)
+        order = [key for key, _ in _PICKER_PROVIDERS]
+        keys.sort(key=lambda k: order.index(k) if k in order else len(order))
+        original_key = _provider_key(self.original_provider) if self.original_provider else ""
+        if original_key and original_key not in keys:
+            keys.insert(0, original_key)
+        self._provider_keys = keys
+        self.provider_choice = wx.Choice(self, choices=[_provider_label(k) for k in keys])
+        if original_key in keys:
+            self.provider_choice.SetSelection(keys.index(original_key))
+        elif self.provider_choice.GetCount():
             self.provider_choice.SetSelection(0)
         self.provider_choice.Bind(wx.EVT_CHOICE, self.on_provider_changed)
         set_accessible_name(self.provider_choice, "AI provider")
@@ -676,6 +691,13 @@ class FollowupQuestionDialog(wx.Dialog):
         # Set focus to question input
         wx.CallAfter(self.question_text.SetFocus)
     
+    def _selected_provider(self) -> str:
+        """The key of the provider the picker shows: the list shows labels."""
+        index = self.provider_choice.GetSelection()
+        if 0 <= index < len(self._provider_keys):
+            return self._provider_keys[index]
+        return _provider_key(self.provider_choice.GetStringSelection())
+
     def on_provider_changed(self, event):
         """Handle provider change - update available models"""
         self.populate_models()
@@ -704,7 +726,7 @@ class FollowupQuestionDialog(wx.Dialog):
 
     def populate_models(self):
         """Populate model choice based on selected provider - uses cached models to avoid blocking UI"""
-        provider = self.provider_choice.GetStringSelection()
+        provider = self._selected_provider()
 
         # Capture current selection by API ID (client data) before clearing.
         # On the very first call the combo is empty, so fall back to original_model
@@ -726,7 +748,8 @@ class FollowupQuestionDialog(wx.Dialog):
         # OpenAI model in the Claude list.
         previous_provider = getattr(self, '_populated_provider', None)
         if previous_provider is None:
-            same_provider = provider == str(self.original_provider or '').lower()
+            same_provider = bool(self.original_provider) and \
+                provider == _provider_key(self.original_provider)
         else:
             same_provider = provider == previous_provider
         keep_current = [current_model_id] if (same_provider and current_model_id) else []
@@ -832,7 +855,8 @@ class FollowupQuestionDialog(wx.Dialog):
             model = self.model_combo.GetStringSelection()
         return {
             'question': self.question_text.GetValue().strip(),
-            'provider': self.provider_choice.GetStringSelection(),
+            # The key, not the label shown: callers look the provider up by it.
+            'provider': self._selected_provider(),
             'model': model
         }
 

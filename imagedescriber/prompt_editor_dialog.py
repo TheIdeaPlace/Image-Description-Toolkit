@@ -86,6 +86,17 @@ except ImportError as e:
 from idt_core.providers.registry import display_name as _display_provider  # noqa: E402
 from idt_core.providers.registry import typed_name as _typed_provider  # noqa: E402
 from idt_core.providers.registry import capabilities_for as _provider_capabilities  # noqa: E402
+from idt_core.providers.registry import picker_label as _picker_label  # noqa: E402
+from idt_core.providers.registry import picker_key as _picker_key  # noqa: E402
+
+
+def provider_choice_label(provider: str) -> str:
+    """What the Prompt Editor's provider list shows for a key: the picker
+    label (#578), except Windows AI's typed name, Windows-AI, which this list
+    has always shown."""
+    if _picker_key(provider) == "windows-ai":
+        return _typed_provider(provider)
+    return _picker_label(provider)
 
 #: The dialog's title. No file name after it (#417).
 PROMPT_EDITOR_TITLE = "Prompt Editor"
@@ -227,12 +238,13 @@ class PromptEditorDialog(wx.Dialog, ModifiedStateMixin):
             from ai_providers import provider_picker_choices
         except ImportError:
             from imagedescriber.ai_providers import provider_picker_choices
+        # The picker labels every provider list shows (#578), with the keys
+        # behind them: default_provider is saved as a key. Windows AI keeps its
+        # typed name, Windows-AI, as before.
+        self._provider_keys = [key for key, _ in provider_picker_choices()]
         self.provider_combo = wx.Choice(
             default_box,
-            # Keys as typed, not display labels: this is the default_provider
-            # setting, which is a key. Windows-AI rather than windows-ai, which a
-            # screen reader says with "ai" as a word; _selected_provider maps back.
-            choices=[_typed_provider(key) for key, _ in provider_picker_choices()],
+            choices=[provider_choice_label(key) for key in self._provider_keys],
         )
         # name= alone gives a combo box no name on Windows: NVDA said just
         # "combo box ollama collapsed" (#417).
@@ -357,7 +369,10 @@ class PromptEditorDialog(wx.Dialog, ModifiedStateMixin):
             # would then write an empty default_provider back to the config.
             # Reachable whenever a config names a provider this machine cannot
             # offer — e.g. one written on a Mac with MLX, opened on Windows.
-            if not self.provider_combo.SetStringSelection(_typed_provider(provider)):
+            provider = _picker_key(provider or "")
+            if provider in self._provider_keys:
+                self.provider_combo.SetSelection(self._provider_keys.index(provider))
+            else:
                 self.provider_combo.SetSelection(0)
 
             # Update the API key note for the provider
@@ -413,8 +428,11 @@ class PromptEditorDialog(wx.Dialog, ModifiedStateMixin):
                 self.default_prompt_combo.SetStringSelection(actual_key)
     
     def _selected_provider(self) -> str:
-        """The provider key the picker shows: "Windows-AI" -> "windows-ai"."""
-        return self.provider_combo.GetStringSelection().lower()
+        """The key of the provider the picker shows: "Claude (API key)" -> "claude"."""
+        index = self.provider_combo.GetSelection()
+        if 0 <= index < len(self._provider_keys):
+            return self._provider_keys[index]
+        return _picker_key(self.provider_combo.GetStringSelection())
 
     def populate_model_combo(self):
         """Populate the default model combo box with models from the selected provider"""

@@ -2367,19 +2367,11 @@ def get_available_providers() -> Dict[str, AIProvider]:
     return providers
 
 
-#: Provider order for the GUI pickers, and the display label for each.
-#: Ordered deliberately: Ollama first because it is the free local option the
-#: docs tell people to start with.
-_PICKER_PROVIDERS = (
-    ("ollama", "Ollama"),
-    ("openai", "OpenAI"),
-    ("claude", "Claude"),
-    ("claude-code", "Claude Code"),
-    ("codex", "Codex"),
-    ("apple", "Apple Intelligence"),
-    ("windows-ai", "Windows AI"),
-    ("mlx", "MLX"),
-)
+#: Provider order for the GUI pickers, and the display label for each. The
+#: table lives in idt_core's registry so IDT Chat, which does not import this
+#: module, shows the same names (#578).
+from idt_core.providers.registry import PICKER_PROVIDERS as _PICKER_PROVIDERS  # noqa: E402
+from idt_core.providers.registry import picker_label as provider_label  # noqa: E402,F401
 
 #: Providers hidden from pickers when they cannot run on this machine. MLX
 #: needs Apple Silicon; Claude Code needs the `claude` CLI installed; Apple
@@ -2390,12 +2382,14 @@ _GATED_PROVIDERS = ("mlx", "claude-code", "codex", "apple", "windows-ai")
 
 
 def provider_key(value: str) -> str:
-    """The provider key for a picker label or key, e.g. "Claude Code" -> "claude-code".
+    """The provider key for a picker label or key, e.g. "Claude (Claude plan,
+    via Claude Code)" -> "claude-code".
 
     Dialogs used to derive the key with ``GetStringSelection().lower()``,
-    which only works while every label is its key in title case. "Claude
-    Code" lowercases to "claude code", which is no provider's key, so every
-    picker read goes through here instead.
+    which only works while every label is its key in title case. No label
+    has been since Claude Code, so every picker read goes through here. The
+    names pickers showed before #578 ("Claude Code", "Codex", "OpenAI") still
+    resolve, through the registry's aliases.
     """
     text = (value or "").strip()
     for key, label in _PICKER_PROVIDERS:

@@ -70,9 +70,12 @@ from idt_core.keys import (  # noqa: E402
     store_api_key,
 )
 from idt_core.providers.registry import (  # noqa: E402
+    PICKER_PROVIDERS,
     attachment_wildcard,
     capabilities_for,
     chat_providers,
+    picker_key,
+    picker_label,
     supports_attachments,
 )
 
@@ -193,7 +196,10 @@ class ProviderDialog(wx.Dialog):
                  wx.ALIGN_CENTER_VERTICAL)
         # wx.Choice rather than wx.ComboBox: ComboBox crashes VoiceOver on
         # macOS, a defect already documented in the ImageDescriber chat window.
-        self.provider_choice = wx.Choice(self, choices=self._provider_names())
+        # Labels shown ("Claude (API key)"), keys kept behind them (#578).
+        self._provider_keys = self._provider_names()
+        self.provider_choice = wx.Choice(
+            self, choices=[picker_label(p) for p in self._provider_keys])
         _set_accessible_name(self.provider_choice, "Provider")
         grid.Add(self.provider_choice, 1, wx.EXPAND)
 
@@ -213,9 +219,18 @@ class ProviderDialog(wx.Dialog):
         self.SetSizer(sizer)
 
         self.provider_choice.Bind(wx.EVT_CHOICE, self._on_provider)
-        index = self.provider_choice.FindString(provider)
-        self.provider_choice.SetSelection(max(index, 0))
+        wanted = picker_key(provider or "")
+        index = (self._provider_keys.index(wanted)
+                 if wanted in self._provider_keys else 0)
+        self.provider_choice.SetSelection(index)
         self._populate_models()
+
+    def _selected_provider(self) -> str:
+        """The key of the provider the list shows: it shows labels."""
+        index = self.provider_choice.GetSelection()
+        if 0 <= index < len(self._provider_keys):
+            return self._provider_keys[index]
+        return picker_key(self.provider_choice.GetStringSelection())
 
     @staticmethod
     def _mlx_is_usable() -> bool:
@@ -261,8 +276,11 @@ class ProviderDialog(wx.Dialog):
 
     @classmethod
     def _provider_names(cls):
-        # Only providers that can hold a conversation: Windows AI describes pictures and can't.
+        # Only providers that can hold a conversation: Windows AI describes
+        # pictures and can't. Keys, in the order every provider list uses (#578).
+        order = [key for key, _label in PICKER_PROVIDERS]
         names = [p for p in chat_providers() if p != "ollama cloud"]
+        names.sort(key=lambda p: order.index(p) if p in order else len(order))
         if not cls._mlx_is_usable():
             names = [p for p in names if p != "mlx"]
         if not cls._claude_code_is_usable():
@@ -275,7 +293,7 @@ class ProviderDialog(wx.Dialog):
         self._populate_models()
 
     def _populate_models(self):
-        provider = self.provider_choice.GetStringSelection()
+        provider = self._selected_provider()
         self.model_choice.Clear()
         self.status.SetLabel("")
 
@@ -455,7 +473,7 @@ class ProviderDialog(wx.Dialog):
             return                      # superseded by a newer request
         if not self:
             return                      # dialog closed while we were listing
-        if self.provider_choice.GetStringSelection() != provider:
+        if self._selected_provider() != provider:
             return                      # user switched provider meanwhile
 
         new_ids = [model_id for _label, model_id in found]
@@ -501,7 +519,7 @@ class ProviderDialog(wx.Dialog):
             self.model_choice.SetSelection(0)
 
     def get_selection(self):
-        provider = self.provider_choice.GetStringSelection()
+        provider = self._selected_provider()
         index = self.model_choice.GetSelection()
         if index == wx.NOT_FOUND:
             return provider, ""
