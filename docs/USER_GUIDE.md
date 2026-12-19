@@ -1250,8 +1250,8 @@ If you add new images to the source folder after loading:
    - **Skip images that already have descriptions** — Off by default.
    - **Geocode GPS coordinates to city/state (requires internet)** — Turn a picture's GPS coordinates into a place name and add it to the prompt. The date and camera are never sent to the AI.
    - **Embed description into workspace after processing** — After each image is described, put a copy of it in the workspace's `embedded` folder with the description written into the copy's metadata. Your originals are never changed.
-   - **Copy original images into the workspace** — On, the workspace keeps its own copy of every picture, so you can move it to another computer. Off, it refers to your pictures where they are.
-3. Choose **OK** to start, or **Cancel** to close the dialog without describing. The **Batch Progress** dialog opens. (**Apply**, where it's shown, keeps the geocoding and copy-originals choices for the rest of this session without closing the dialog.)
+   - **Copy original images into the workspace** — On, the workspace keeps its own copy of every picture, so you can move it to another computer. Off, it refers to your pictures where they are. The choice is made when the workspace is first saved, so it applies to a new workspace; one that's already saved keeps the way it was saved.
+3. Choose **OK** to start, or **Cancel** to close the dialog without describing. If the workspace hasn't been saved yet, ImageDescriber then asks where to save it. The **Batch Progress** dialog opens. (**Apply**, where it's shown, keeps the geocoding and copy-originals choices for the rest of this session without closing the dialog.)
 
 To batch only one folder, select the folder in the image list and choose **Process → Process Undescribed in Selected Folder**, or **Process → Redescribe All in Selected Folder** to describe every image in it again. Pressing `P` with a folder selected also describes that folder's images that have no description yet.
 

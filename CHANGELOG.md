@@ -12,6 +12,10 @@
 
 ### 🐛 Bug Fixes
 
+**ImageDescriber: the copy choice in Processing Options works for a new workspace (#569)**
+- Processing a workspace that hasn't been saved now opens Processing Options first, then asks where to save the workspace. It used to ask where to save first. A workspace's copy mode is set when it is first saved, so "Copy original images into the workspace" did nothing for the workspace being processed.
+- This applies to Process Undescribed Images, Redescribe All Images and processing a selected folder.
+
 **Command-line fixes from the 4.9.0 bug bash**
 - `--workspace ./trip` (or `.\trip`) makes the workspace in the current folder. It used to go under the workspace root, as a bare `trip` does. The same goes for the folder given to `idt download`. A folder on its own, such as `.`, `./` or `~`, is refused with a message; `./` used to crash, and `~` made a workspace beside the home folder (#459).
 - `idt describe -`, reading picture paths from standard input, names the workspace for the folder the pictures share. Pictures in `photos\a` and `photos\ab` used to make a workspace called `a`, and pictures on two drives made it hang. It now also takes `--limit`, which counts pictures still to describe as in folder mode, `--embed` and `--show-descriptions`, which it ignored before. With `--quiet`, the embed summary goes to stderr so the piped output stays tab-separated (#458).
