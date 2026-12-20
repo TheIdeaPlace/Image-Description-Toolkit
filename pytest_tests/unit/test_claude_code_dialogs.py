@@ -41,6 +41,8 @@ import ai_providers  # noqa: E402
 from idt_core.providers import catalog, claude_code  # noqa: E402
 
 ALIASES = ["haiku", "sonnet", "opus"]
+#: Claude Code's picker label (#578).
+CLAUDE_CODE = "Claude (Claude plan, via Claude Code)"
 
 
 @pytest.fixture(scope="module")
@@ -83,7 +85,7 @@ def test_processing_options_returns_the_claude_code_key(frame):
 
     dlg = dialogs_wx.ProcessingOptionsDialog(_CONFIG, cached_ollama_models=[], parent=frame)
     try:
-        assert dlg.provider_choice.SetStringSelection("Claude Code")
+        assert dlg.provider_choice.SetStringSelection(CLAUDE_CODE)
         dlg.populate_models_for_provider()
         assert _ids(dlg.model_combo) == ALIASES
         config = dlg.get_config()
@@ -92,7 +94,7 @@ def test_processing_options_returns_the_claude_code_key(frame):
         assert "subscription" in dlg.model_desc_text.GetValue()
 
         # And back: no Claude Code alias may leak into the API provider's list.
-        dlg.provider_choice.SetStringSelection("Claude")
+        dlg.provider_choice.SetStringSelection("Claude (API key)")
         dlg.populate_models_for_provider()
         assert not set(_ids(dlg.model_combo)) & set(ALIASES)
     finally:
@@ -106,7 +108,7 @@ def test_processing_options_opens_on_a_configured_claude_code_default(frame):
               "default_model": "sonnet"}
     dlg = dialogs_wx.ProcessingOptionsDialog(config, cached_ollama_models=[], parent=frame)
     try:
-        assert dlg.provider_choice.GetStringSelection() == "Claude Code"
+        assert dlg.provider_choice.GetStringSelection() == CLAUDE_CODE
         assert dlg.get_config()["provider"] == "claude-code"
         assert dlg.get_config()["model"] == "sonnet"
     finally:
@@ -131,7 +133,7 @@ def test_chat_dialog_returns_the_claude_code_key(frame):
 
     dlg = chat_window_wx.ChatDialog(frame, _CONFIG, cached_ollama_models=[])
     try:
-        assert dlg.provider_choice.SetStringSelection("Claude Code")
+        assert dlg.provider_choice.SetStringSelection(CLAUDE_CODE)
         dlg.on_provider_changed(None)
         assert dlg.get_selections() == {"provider": "claude-code", "model": "haiku"}
     finally:
@@ -143,7 +145,7 @@ def test_prompt_editor_lists_claude_code_models(frame):
 
     dlg = prompt_editor_dialog.PromptEditorDialog(frame)
     try:
-        assert dlg.provider_combo.SetStringSelection("claude-code")
+        assert dlg.provider_combo.SetStringSelection(CLAUDE_CODE)
         dlg.populate_model_combo()
         assert dlg.default_model_combo.IsEnabled()
         labels = [dlg.default_model_combo.GetString(i)
@@ -159,7 +161,7 @@ def test_chat_app_provider_dialog_offers_claude_code(frame):
     dlg = chat_app_wx.ProviderDialog(frame, "claude-code", "sonnet")
     try:
         names = [dlg.provider_choice.GetString(i) for i in range(dlg.provider_choice.GetCount())]
-        assert "claude-code" in names
+        assert CLAUDE_CODE in names
         assert dlg.get_selection() == ("claude-code", "sonnet")
         assert "claude auth login" in dlg.status.GetLabel()
     finally:

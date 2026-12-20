@@ -144,7 +144,7 @@ def test_claude_code_is_hidden_when_the_cli_is_not_installed(monkeypatch):
 def test_claude_code_is_offered_when_the_cli_is_installed(monkeypatch):
     monkeypatch.setattr(ai_providers._claude_code_provider, "is_available", lambda: True)
     choices = dict(ai_providers.provider_picker_choices())
-    assert choices.get("claude-code") == "Claude Code"
+    assert choices.get("claude-code") == "Claude (Claude plan, via Claude Code)"
 
 
 # ---------------------------------------------------------------------------
@@ -210,7 +210,7 @@ def test_processing_options_still_honours_the_configured_provider(frame):
     dlg = dialogs_wx.ProcessingOptionsDialog(_CONFIG, cached_ollama_models=[],
                                              parent=frame)
     try:
-        assert dlg.provider_choice.GetStringSelection() == "Claude"
+        assert dlg.provider_choice.GetStringSelection() == "Claude (API key)"
     finally:
         dlg.Destroy()
 
@@ -258,8 +258,9 @@ def test_prompt_editor_matches_the_shared_provider_list(frame):
     dlg = prompt_editor_dialog.PromptEditorDialog(frame)
     try:
         labels = _labels(dlg.provider_combo)
-        assert [l.lower() for l in labels] == [key for key, _ in ai_providers.provider_picker_choices()]
-        assert ("mlx" in labels) == _mlx_can_run()
+        assert labels == [prompt_editor_dialog.provider_choice_label(key)
+                          for key, _ in ai_providers.provider_picker_choices()]
+        assert ("MLX" in labels) == _mlx_can_run()
     finally:
         dlg.Destroy()
 
@@ -293,16 +294,16 @@ def test_prompt_editor_lists_mlx_models_where_mlx_runs(frame, monkeypatch):
 
     monkeypatch.setattr(
         ai_providers, "provider_picker_choices",
-        lambda title_case=True, needs_prompt=False: [("ollama", "Ollama"), ("openai", "OpenAI"),
-                                 ("claude", "Claude"), ("mlx", "MLX")],
+        lambda title_case=True, needs_prompt=False: [("ollama", "Ollama"), ("openai", "OpenAI (API key)"),
+                                 ("claude", "Claude (API key)"), ("mlx", "MLX")],
     )
     monkeypatch.setattr(ai_providers.MLXProvider, "is_available", lambda self: True)
 
     dlg = prompt_editor_dialog.PromptEditorDialog(frame)
     try:
-        assert "mlx" in _labels(dlg.provider_combo)
+        assert "MLX" in _labels(dlg.provider_combo)
 
-        dlg.provider_combo.SetStringSelection("mlx")
+        dlg.provider_combo.SetStringSelection("MLX")
         dlg.populate_model_combo()
 
         models = _labels(dlg.default_model_combo)

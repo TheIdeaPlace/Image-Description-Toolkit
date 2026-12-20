@@ -57,11 +57,30 @@ class TestGenerationTab:
 
     def test_each_provider_offers_only_what_it_takes(self, cfg):
         names = set(cfg.generation_settings_metadata(include_mac=True))
-        assert "Claude temperature" not in names            # the API rejects it
+        assert "Claude (API key) temperature" not in names  # the API rejects it
         assert "Apple Intelligence thinking" not in names   # nothing to control
         assert "Ollama effort" not in names
-        assert {"Ollama thinking", "OpenAI effort", "Claude effort", "MLX output limit",
-                "Claude Code thinking", "Apple Intelligence temperature"} <= names
+        assert "OpenAI (ChatGPT plan, via Codex) temperature" not in names
+        assert {"Ollama thinking", "OpenAI (API key) effort", "Claude (API key) effort",
+                "MLX output limit", "Claude (Claude plan, via Claude Code) thinking",
+                "OpenAI (ChatGPT plan, via Codex) effort",
+                "Apple Intelligence temperature"} <= names
+
+    def test_names_start_with_the_provider_list_names(self, cfg):
+        """#578: the settings are named the way the provider lists name the
+        providers, in the same order."""
+        names = list(cfg.generation_settings_metadata(include_mac=True))
+        prefixes = []
+        for label in ("Ollama", "OpenAI (API key)", "OpenAI (ChatGPT plan, via Codex)",
+                      "Claude (API key)", "Claude (Claude plan, via Claude Code)",
+                      "Apple Intelligence", "MLX"):
+            mine = [n for n in names if n.startswith(label + " ")]
+            assert mine, label
+            prefixes.append(names.index(mine[0]))
+        assert prefixes == sorted(prefixes)
+        # Every name starts with one of them.
+        assert not [n for n in names if not n.startswith((
+            "Ollama ", "OpenAI (", "Claude (", "Apple Intelligence ", "MLX "))]
 
     def test_names_read_well_aloud(self, cfg):
         # "top_p" is read as "top underscore p".

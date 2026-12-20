@@ -780,8 +780,10 @@ def test_imagedescriber_offers_codex_only_when_installed(monkeypatch):
     import ai_providers
 
     monkeypatch.setattr(ai_providers._codex_provider, "is_available", lambda: True)
-    assert dict(ai_providers.provider_picker_choices()).get("codex") == "Codex"
-    assert ai_providers.provider_key("Codex") == "codex"
+    assert dict(ai_providers.provider_picker_choices()).get("codex") == \
+        "OpenAI (ChatGPT plan, via Codex)"
+    assert ai_providers.provider_key("OpenAI (ChatGPT plan, via Codex)") == "codex"
+    assert ai_providers.provider_key("Codex") == "codex"     # the name before #578
     monkeypatch.setattr(ai_providers._codex_provider, "is_available", lambda: False)
     assert "codex" not in dict(ai_providers.provider_picker_choices())
 

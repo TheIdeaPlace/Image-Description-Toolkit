@@ -45,6 +45,7 @@ if wx is None:  # pragma: no cover
     pytest.skip(f"wxPython unavailable: {_WX_ERROR}", allow_module_level=True)
 
 from idt_core.providers import catalog  # noqa: E402
+from idt_core.providers.registry import picker_label  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -112,7 +113,7 @@ def test_processing_options_picker_round_trips_providers(frame):
                                              parent=frame)
     try:
         for provider in ("OpenAI", "Claude", "OpenAI"):
-            dlg.provider_choice.SetStringSelection(provider)
+            dlg.provider_choice.SetStringSelection(picker_label(provider))
             dlg.populate_models_for_provider()
 
             ids = _ids(dlg.model_combo)
@@ -139,7 +140,7 @@ def test_processing_options_does_not_default_to_a_legacy_openai_model(frame):
     dlg = dialogs_wx.ProcessingOptionsDialog(config, cached_ollama_models=[],
                                              parent=frame)
     try:
-        dlg.provider_choice.SetStringSelection("OpenAI")
+        dlg.provider_choice.SetStringSelection(picker_label("openai"))
         dlg.populate_models_for_provider()
         chosen = dlg.model_combo.GetClientData(dlg.model_combo.GetSelection())
         assert chosen != "gpt-4o"
@@ -160,7 +161,7 @@ def test_followup_picker_round_trips_providers(frame):
     )
     try:
         for provider in ("claude", "openai", "claude"):
-            dlg.provider_choice.SetStringSelection(provider)
+            dlg.provider_choice.SetStringSelection(picker_label(provider))
             dlg.populate_models()
 
             model = dlg.get_values()["model"]
@@ -196,7 +197,7 @@ def test_chat_dialog_picker_round_trips_providers(frame):
     dlg = chat_window_wx.ChatDialog(frame, _CONFIG, cached_ollama_models=[])
     try:
         for provider in ("openai", "claude", "openai"):
-            dlg.provider_choice.SetStringSelection(provider)
+            dlg.provider_choice.SetStringSelection(picker_label(provider))
             dlg.on_provider_changed(None)
 
             model = dlg.get_selections()["model"]
@@ -219,7 +220,7 @@ def test_prompt_editor_does_not_offer_an_ollama_model_under_a_cloud_provider(fra
     dlg = prompt_editor_dialog.PromptEditorDialog(frame)
     try:
         for provider in ("openai", "claude"):
-            dlg.provider_combo.SetStringSelection(provider)
+            dlg.provider_combo.SetStringSelection(picker_label(provider))
             dlg.populate_model_combo()
 
             ids = _ids(dlg.default_model_combo)
@@ -240,7 +241,7 @@ def test_prompt_editor_labels_openai_models_too(frame):
 
     dlg = prompt_editor_dialog.PromptEditorDialog(frame)
     try:
-        dlg.provider_combo.SetStringSelection("openai")
+        dlg.provider_combo.SetStringSelection(picker_label("openai"))
         dlg.populate_model_combo()
         assert dlg.default_model_combo.GetString(0) == "GPT-6 Luna (Recommended)"
     finally:
