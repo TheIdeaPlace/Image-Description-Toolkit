@@ -181,7 +181,7 @@ Added and approved 12/10/2026. 4.9.2 was built from main at `0357a1d` with only 
 
 The CLI fixes below move to 4.9.3 unchanged.
 
-### 4.9.3: the command line tells the truth (built 12/19/2026, not yet published)
+### 4.9.3: the command line tells the truth (published 12/19/2026)
 
 **Theme:** CLI output, exit status and messages match what happened.
 
