@@ -171,7 +171,7 @@ instead of it.
 Planned order. Each is one focused session plus Claude's VM validation, and touches two or
 three areas.
 
-### 4.9.2: what the on-device models are sent (built 12/9/2026, not yet published)
+### 4.9.2: what the on-device models are sent (published 12/14/2026)
 
 Added and approved 12/10/2026. 4.9.2 was built from main at `0357a1d` with only these:
 
@@ -181,7 +181,7 @@ Added and approved 12/10/2026. 4.9.2 was built from main at `0357a1d` with only 
 
 The CLI fixes below move to 4.9.3 unchanged.
 
-### 4.9.3: the command line tells the truth (bug fixes only)
+### 4.9.3: the command line tells the truth (built 12/19/2026, not yet published)
 
 **Theme:** CLI output, exit status and messages match what happened.
 
@@ -205,6 +205,12 @@ to hear.
 **Why here:** all are verified and small, they're confined to `cli/main.py`, `exporter.py`
 and `ollama.py`, and they're tested by unit tests plus a frozen `idt.exe` run. Cheapest
 release to verify. #464 needs decision 4.
+
+**As built (12/19/2026):** every issue in the table is fixed. Also in 4.9.3: the Codex
+provider (#559), the Claude Code provider on app-kit's `cli_agents` (#557), keys and prices
+from app-kit (#561), `--showgui` refusing options it can't pass on (#468) and finding
+ImageDescriber on a Mac (#201, Mac checks still open), and ImageDescriber's copy choice
+applying to a new workspace (#569, the one GUI change, heard with JAWS and NVDA).
 
 ### 4.10: plain text where people read, and video frames that stay put
 
