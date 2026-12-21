@@ -3618,7 +3618,7 @@ def build_parser() -> argparse.ArgumentParser:
 Examples:
   idt guideme                                            # start here — interactive wizard
   idt describe ~/Pictures/Vacation/
-  idt describe ~/Pictures/Vacation/ --provider anthropic --model claude-opus-5-5
+  idt describe ~/Pictures/Vacation/ --provider anthropic --model claude-opus-5-6
   idt describe ~/Pictures/Vacation/ --provider ollama --model minicpm-v4.6
   idt describe ~/Pictures/Vacation/ --prompt concise --limit 10 --embed
   idt describe ~/Pictures/Vacation/ --geocode            # add city/state to prompt context
@@ -3645,7 +3645,7 @@ Examples:
   idt stats ~/Pictures/Vacation/
   idt stats ~/Pictures/ --all                           # across entire photo library
   idt config --set default_provider=anthropic
-  idt config --set default_model=claude-opus-5-5
+  idt config --set default_model=claude-opus-5-6
   idt update                                            # is a newer release out?
 
 Supported providers:

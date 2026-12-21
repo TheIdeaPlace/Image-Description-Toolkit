@@ -50,18 +50,21 @@ def fit_image(image_bytes: bytes, mime_type: str) -> Tuple[bytes, str]:
 # context_window / max_output / cost / recommended, and for display order, none
 # of which the API reports.
 #
-# All Claude models support vision natively. Updated November 2026: the 5.5
+# All Claude models support vision natively. Updated December 2026: Opus 5.6
+# and Sonnet 5.6 added (released 12/21/2026). November 2026: the 5.5
 # models and Fable 5.1/5.2 added, limits and prices checked against
 # GET /v1/models and Anthropic's price list. The Mythos models (verified
 # organizations only) and Opus 4.1 (retired) are no longer offered offline,
 # but keep their metadata below so workspaces that used them still show a name.
 CLAUDE_MODELS = [
-    # Current generation — 5.5, the default first, then by price
+    # Current generation — the default first, then by price
     "claude-haiku-5-5",
-    "claude-sonnet-5-5",
-    "claude-opus-5-5",
+    "claude-sonnet-5-6",
+    "claude-opus-5-6",
     "claude-fable-5-2",
     # Earlier 5.x
+    "claude-sonnet-5-5",
+    "claude-opus-5-5",
     "claude-opus-5",
     "claude-sonnet-5",
     "claude-fable-5-1",
@@ -86,18 +89,30 @@ DEFAULT_MODEL = "claude-haiku-5-5"
 #: Cost buckets, from the input price per million tokens: $ under $1,
 #: $$ under $3, $$$ under $6, $$$$ above.
 CLAUDE_MODEL_METADATA: dict = {
-    # --- Generation 5.5 / Fable 5.2 ---
+    # --- Opus and Sonnet 5.6, Haiku 5.5, Fable 5.2 ---
+    "claude-opus-5-6": {
+        "name": "Claude Opus 5.6",
+        "description": "Most capable Opus; detailed, accurate descriptions",
+        "generation": "5.6", "context_window": 1000000, "max_output": 128000,
+        "supports_vision": True, "cost": "$$$", "recommended": True,
+    },
+    "claude-sonnet-5-6": {
+        "name": "Claude Sonnet 5.6",
+        "description": "Best balance of speed, quality and price",
+        "generation": "5.6", "context_window": 1000000, "max_output": 128000,
+        "supports_vision": True, "cost": "$$", "recommended": True,
+    },
     "claude-opus-5-5": {
         "name": "Claude Opus 5.5",
-        "description": "Most capable Opus; detailed, accurate descriptions",
+        "description": "Previous Opus; Opus 5.6 costs the same",
         "generation": "5.5", "context_window": 1000000, "max_output": 128000,
-        "supports_vision": True, "cost": "$$$", "recommended": True,
+        "supports_vision": True, "cost": "$$$", "recommended": False,
     },
     "claude-sonnet-5-5": {
         "name": "Claude Sonnet 5.5",
-        "description": "Best balance of speed, quality and price",
+        "description": "Previous Sonnet; Sonnet 5.6 costs the same",
         "generation": "5.5", "context_window": 1000000, "max_output": 128000,
-        "supports_vision": True, "cost": "$$", "recommended": True,
+        "supports_vision": True, "cost": "$$", "recommended": False,
     },
     "claude-haiku-5-5": {
         "name": "Claude Haiku 5.5",

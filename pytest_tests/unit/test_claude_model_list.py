@@ -22,8 +22,8 @@ from idt_core.providers.claude import (  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
-NEW_MODELS = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5",
-              "claude-fable-5-2", "claude-fable-5-1"]
+NEW_MODELS = ["claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5",
+              "claude-haiku-5-5", "claude-fable-5-2", "claude-fable-5-1"]
 
 
 @pytest.mark.parametrize("model_id", NEW_MODELS)
@@ -33,7 +33,7 @@ def test_the_current_models_are_offered_offline(model_id):
 
 def test_the_newest_models_come_first():
     """Pickers fall back to the first entry, so the first must be current."""
-    assert CLAUDE_MODELS[:3] == ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"]
+    assert CLAUDE_MODELS[:3] == ["claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6"]
 
 
 def test_the_default_is_offered_and_first():
@@ -87,4 +87,15 @@ def test_idt_stats_has_a_price_for_every_offered_model():
 
 def test_recommended_models_are_the_current_tier():
     recommended = [m for m in CLAUDE_MODELS if CLAUDE_MODEL_METADATA[m]["recommended"]]
-    assert recommended == ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"]
+    assert recommended == ["claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6"]
+
+
+def test_the_5_6_models_are_priced_like_5_5():
+    """Opus 5.6 and Sonnet 5.6 (12/21/2026) cost what the 5.5 models did."""
+    from cli import main as cli_main
+
+    table = cli_main.STATS_COST_TABLE
+    assert table["claude-opus-5-6"] == table["claude-opus-5-5"] == (4.0, 20.0)
+    assert table["claude-sonnet-5-6"] == table["claude-sonnet-5-5"] == (2.0, 10.0)
+    assert catalog.model_entry("claude", "claude-opus-5-6").name == "Claude Opus 5.6"
+    assert catalog.model_entry("claude", "claude-sonnet-5-6").context_window == 1_000_000

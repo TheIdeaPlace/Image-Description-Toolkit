@@ -268,7 +268,7 @@ If you installed via a virtual environment, activate it first (`.winenv\Scripts\
 idt describe ~/Pictures/Vacation
 
 # With Claude for highest quality
-idt describe ~/Pictures/Vacation --provider anthropic --model claude-opus-5-5
+idt describe ~/Pictures/Vacation --provider anthropic --model claude-opus-5-6
 
 # If you've never run idt before, the interactive wizard walks you through everything
 idt guideme
@@ -383,7 +383,7 @@ Leave these out and IDT uses sensible defaults for the provider and model you pi
 
 ```bash
 # Describe all images in a folder using Claude
-idt describe ~/Photos/Trip --provider anthropic --model claude-opus-5-5
+idt describe ~/Photos/Trip --provider anthropic --model claude-opus-5-6
 
 # Resume an interrupted job (pass the workspace bundle)
 idt describe ~/Photos/Trip.idtw
@@ -1510,8 +1510,8 @@ IDT asks Anthropic which models your account can use, so the list in every picke
 | Model | Characteristics |
 |---|---|
 | `claude-haiku-5-5` | The default. Fastest and cheapest, about $1 per 1,000 images with the Detailed prompt, and detailed enough for most pictures |
-| `claude-sonnet-5-5` | More thorough, about $13 per 1,000 images |
-| `claude-opus-5-5` | Richer descriptions, about $30 per 1,000 images |
+| `claude-sonnet-5-6` | More thorough, about $13 per 1,000 images |
+| `claude-opus-5-6` | Richer descriptions, about $30 per 1,000 images |
 | `claude-fable-5-2` | Anthropic's most capable model and the most precise reader of small detail; slowest and most expensive, about $55 per 1,000 images |
 
 The prices are from a November 2026 test of the Detailed prompt; a longer prompt or bigger pictures cost more.
@@ -1521,7 +1521,7 @@ Your account may show more or fewer than these. A model Anthropic has released s
 **CLI example**
 
 ```bash
-idt describe ~/Photos --provider anthropic --model claude-opus-5-5 --prompt detailed
+idt describe ~/Photos --provider anthropic --model claude-opus-5-6 --prompt detailed
 ```
 
 ---
@@ -2310,7 +2310,7 @@ The CLI uses no ANSI color codes in interactive mode (`idt guideme`) and all out
 **Processing completes but descriptions are blank or very short**
 
 - Some models (especially small Ollama models on CPU) time out if the image is very large. Try resizing images to under 2048 × 2048 pixels before describing.
-- Switch to a higher-quality model: `claude-opus-5-5` or `gpt-6.2-sol`.
+- Switch to a higher-quality model: `claude-opus-5-6` or `gpt-6.2-sol`.
 
 **Video extraction fails**
 
@@ -2450,7 +2450,7 @@ MyTrip.idtw/                        Workspace bundle (a folder ending in .idtw)
   "sources": [{"path": "/Users/you/Photos/Trip", "added": "2024-09-12T10:00:00+00:00"}],
   "defaults": {
     "provider": "anthropic",
-    "model": "claude-opus-5-5",
+    "model": "claude-opus-5-6",
     "prompt_name": "detailed"
   },
   "geocode_enabled": true,
@@ -2471,7 +2471,7 @@ MyTrip.idtw/                        Workspace bundle (a folder ending in .idtw)
       "id": "550e8400-e29b-41d4-a716-446655440000",
       "text": "A group of hikers resting on a mountain ridge...",
       "provider": "anthropic",
-      "model": "claude-opus-5-5",
+      "model": "claude-opus-5-6",
       "prompt_name": "detailed",
       "created": "2024-09-12T10:15:32+00:00",
       "input_tokens": 512,
