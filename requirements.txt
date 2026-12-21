@@ -34,7 +34,7 @@ anthropic>=2.14.0         # Anthropic Claude official SDK (retry logic, token tr
 # Shared with The Chat Place: finding the claude program, the environment it gets and the
 # sign-in check, for the Claude Code provider (theideaplace_appkit.cli_agents). A commit of
 # TheIdeaPlace/app-kit's main, so builds don't move under us; an archive, so no builder needs git.
-theideaplace-appkit @ https://github.com/TheIdeaPlace/app-kit/archive/36351a1350082812f9dcb3d0a950390538e75e07.zip#subdirectory=python
+theideaplace-appkit @ https://github.com/TheIdeaPlace/app-kit/archive/fc7d34bb7a97f1f0c431d7e6b5d860cbe85d3cb2.zip#subdirectory=python
 
 # Web Image Download Support (scripts/web_image_downloader.py)
 beautifulsoup4>=4.15.0  # HTML parsing for web image extraction
