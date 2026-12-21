@@ -129,13 +129,13 @@ CLAUDE_MODEL_METADATA: dict = {
     # --- Earlier generation 5 ---
     "claude-opus-5": {
         "name": "Claude Opus 5",
-        "description": "Previous Opus; prefer Opus 5.5, which costs less",
+        "description": "Previous Opus; prefer Opus 5.6, which costs less",
         "generation": "5.0", "context_window": 1000000, "max_output": 128000,
         "supports_vision": True, "cost": "$$$", "recommended": False,
     },
     "claude-sonnet-5": {
         "name": "Claude Sonnet 5",
-        "description": "Previous Sonnet; prefer Sonnet 5.5",
+        "description": "Previous Sonnet; prefer Sonnet 5.6",
         "generation": "5.0", "context_window": 1000000, "max_output": 128000,
         "supports_vision": True, "cost": "$$", "recommended": False,
     },
@@ -199,20 +199,20 @@ CLAUDE_MODEL_METADATA: dict = {
     # --- Legacy (not recommended for new work) ---
     "claude-opus-4-5-20251101": {
         "name": "Claude Opus 4.5",
-        "description": "Legacy — prefer Claude Opus 5.5",
+        "description": "Legacy — prefer Claude Opus 5.6",
         "generation": "4.5", "context_window": 200000, "max_output": 64000,
         "supports_vision": True, "cost": "$$$", "recommended": False,
     },
     "claude-sonnet-4-5-20250929": {
         "name": "Claude Sonnet 4.5",
-        "description": "Legacy — prefer Claude Sonnet 5.5",
+        "description": "Legacy — prefer Claude Sonnet 5.6",
         "generation": "4.5", "context_window": 200000, "max_output": 64000,
         "supports_vision": True, "cost": "$$$", "recommended": False,
     },
     # Retired; not in the offline list, kept for old workspaces.
     "claude-opus-4-1-20250805": {
         "name": "Claude Opus 4.1",
-        "description": "Retired — prefer Claude Opus 5.5",
+        "description": "Retired — prefer Claude Opus 5.6",
         "generation": "4.1", "context_window": 200000, "max_output": 32000,
         "supports_vision": True, "cost": "$$$$", "recommended": False,
     },
@@ -380,7 +380,7 @@ def describe_request_params(model: str, opts) -> dict:
     Shared by idt_core's provider and ImageDescriber's. Claude's current API
     takes no sampling settings (temperature/top_p/top_k return a 400), so those
     are dropped with a note. Thinking cannot be switched off on current models
-    (``disabled`` is a 400 on Opus 5.5 and Sonnet 5.5); low effort is the
+    (``disabled`` is a 400 on the current Claude models); low effort is the
     closest every model accepts, so "thinking off" means effort low.
     """
     from ..generation import THINKING_OFF, THINKING_ON, GenerationOptions, note_dropped

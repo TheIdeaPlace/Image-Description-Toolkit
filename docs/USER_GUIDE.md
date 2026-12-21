@@ -1514,7 +1514,7 @@ IDT asks Anthropic which models your account can use, so the list in every picke
 | `claude-opus-5-6` | Richer descriptions, about $30 per 1,000 images |
 | `claude-fable-5-2` | Anthropic's most capable model and the most precise reader of small detail; slowest and most expensive, about $55 per 1,000 images |
 
-The prices are from a November 2026 test of the Detailed prompt; a longer prompt or bigger pictures cost more.
+The prices are from a November 2026 test of the Detailed prompt on the 5.5 models. In a December check on the same pictures, Sonnet 5.6 cost about the same as Sonnet 5.5, and Opus 5.6 cost a little less than Opus 5.5. A longer prompt or bigger pictures cost more.
 
 Your account may show more or fewer than these. A model Anthropic has released since your copy of IDT was built appears too, marked `new — details unknown`.
 
