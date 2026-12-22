@@ -16,7 +16,7 @@ dependencies = [
     "openai>=3.60.0",
     "anthropic>=2.14.0",
     # Pinned to an app-kit commit, as in requirements.txt.
-    "theideaplace-appkit @ https://github.com/TheIdeaPlace/app-kit/archive/36351a1350082812f9dcb3d0a950390538e75e07.zip#subdirectory=python",
+    "theideaplace-appkit @ https://github.com/TheIdeaPlace/app-kit/archive/fc7d34bb7a97f1f0c431d7e6b5d860cbe85d3cb2.zip#subdirectory=python",
     "beautifulsoup4>=4.15.0",
     "opencv-python>=5.1.0.95",
     "numpy>=2.4.6",

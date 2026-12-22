@@ -50,18 +50,21 @@ def fit_image(image_bytes: bytes, mime_type: str) -> Tuple[bytes, str]:
 # context_window / max_output / cost / recommended, and for display order, none
 # of which the API reports.
 #
-# All Claude models support vision natively. Updated November 2026: the 5.5
+# All Claude models support vision natively. Updated December 2026: Opus 5.6
+# and Sonnet 5.6 added (released 12/21/2026). November 2026: the 5.5
 # models and Fable 5.1/5.2 added, limits and prices checked against
 # GET /v1/models and Anthropic's price list. The Mythos models (verified
 # organizations only) and Opus 4.1 (retired) are no longer offered offline,
 # but keep their metadata below so workspaces that used them still show a name.
 CLAUDE_MODELS = [
-    # Current generation — 5.5, the default first, then by price
+    # Current generation — the default first, then by price
     "claude-haiku-5-5",
-    "claude-sonnet-5-5",
-    "claude-opus-5-5",
+    "claude-sonnet-5-6",
+    "claude-opus-5-6",
     "claude-fable-5-2",
     # Earlier 5.x
+    "claude-sonnet-5-5",
+    "claude-opus-5-5",
     "claude-opus-5",
     "claude-sonnet-5",
     "claude-fable-5-1",
@@ -86,18 +89,30 @@ DEFAULT_MODEL = "claude-haiku-5-5"
 #: Cost buckets, from the input price per million tokens: $ under $1,
 #: $$ under $3, $$$ under $6, $$$$ above.
 CLAUDE_MODEL_METADATA: dict = {
-    # --- Generation 5.5 / Fable 5.2 ---
+    # --- Opus and Sonnet 5.6, Haiku 5.5, Fable 5.2 ---
+    "claude-opus-5-6": {
+        "name": "Claude Opus 5.6",
+        "description": "Most capable Opus; detailed, accurate descriptions",
+        "generation": "5.6", "context_window": 1000000, "max_output": 128000,
+        "supports_vision": True, "cost": "$$$", "recommended": True,
+    },
+    "claude-sonnet-5-6": {
+        "name": "Claude Sonnet 5.6",
+        "description": "Best balance of speed, quality and price",
+        "generation": "5.6", "context_window": 1000000, "max_output": 128000,
+        "supports_vision": True, "cost": "$$", "recommended": True,
+    },
     "claude-opus-5-5": {
         "name": "Claude Opus 5.5",
-        "description": "Most capable Opus; detailed, accurate descriptions",
+        "description": "Previous Opus; Opus 5.6 costs the same",
         "generation": "5.5", "context_window": 1000000, "max_output": 128000,
-        "supports_vision": True, "cost": "$$$", "recommended": True,
+        "supports_vision": True, "cost": "$$$", "recommended": False,
     },
     "claude-sonnet-5-5": {
         "name": "Claude Sonnet 5.5",
-        "description": "Best balance of speed, quality and price",
+        "description": "Previous Sonnet; Sonnet 5.6 costs the same",
         "generation": "5.5", "context_window": 1000000, "max_output": 128000,
-        "supports_vision": True, "cost": "$$", "recommended": True,
+        "supports_vision": True, "cost": "$$", "recommended": False,
     },
     "claude-haiku-5-5": {
         "name": "Claude Haiku 5.5",
@@ -114,13 +129,13 @@ CLAUDE_MODEL_METADATA: dict = {
     # --- Earlier generation 5 ---
     "claude-opus-5": {
         "name": "Claude Opus 5",
-        "description": "Previous Opus; prefer Opus 5.5, which costs less",
+        "description": "Previous Opus; prefer Opus 5.6, which costs less",
         "generation": "5.0", "context_window": 1000000, "max_output": 128000,
         "supports_vision": True, "cost": "$$$", "recommended": False,
     },
     "claude-sonnet-5": {
         "name": "Claude Sonnet 5",
-        "description": "Previous Sonnet; prefer Sonnet 5.5",
+        "description": "Previous Sonnet; prefer Sonnet 5.6",
         "generation": "5.0", "context_window": 1000000, "max_output": 128000,
         "supports_vision": True, "cost": "$$", "recommended": False,
     },
@@ -184,20 +199,20 @@ CLAUDE_MODEL_METADATA: dict = {
     # --- Legacy (not recommended for new work) ---
     "claude-opus-4-5-20251101": {
         "name": "Claude Opus 4.5",
-        "description": "Legacy — prefer Claude Opus 5.5",
+        "description": "Legacy — prefer Claude Opus 5.6",
         "generation": "4.5", "context_window": 200000, "max_output": 64000,
         "supports_vision": True, "cost": "$$$", "recommended": False,
     },
     "claude-sonnet-4-5-20250929": {
         "name": "Claude Sonnet 4.5",
-        "description": "Legacy — prefer Claude Sonnet 5.5",
+        "description": "Legacy — prefer Claude Sonnet 5.6",
         "generation": "4.5", "context_window": 200000, "max_output": 64000,
         "supports_vision": True, "cost": "$$$", "recommended": False,
     },
     # Retired; not in the offline list, kept for old workspaces.
     "claude-opus-4-1-20250805": {
         "name": "Claude Opus 4.1",
-        "description": "Retired — prefer Claude Opus 5.5",
+        "description": "Retired — prefer Claude Opus 5.6",
         "generation": "4.1", "context_window": 200000, "max_output": 32000,
         "supports_vision": True, "cost": "$$$$", "recommended": False,
     },
@@ -365,7 +380,7 @@ def describe_request_params(model: str, opts) -> dict:
     Shared by idt_core's provider and ImageDescriber's. Claude's current API
     takes no sampling settings (temperature/top_p/top_k return a 400), so those
     are dropped with a note. Thinking cannot be switched off on current models
-    (``disabled`` is a 400 on Opus 5.5 and Sonnet 5.5); low effort is the
+    (``disabled`` is a 400 on the current Claude models); low effort is the
     closest every model accepts, so "thinking off" means effort low.
     """
     from ..generation import THINKING_OFF, THINKING_ON, GenerationOptions, note_dropped

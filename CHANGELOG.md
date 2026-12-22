@@ -1,3 +1,12 @@
+## [Unreleased]
+
+### ✨ Improvements
+
+**Claude Opus 5.6 and Claude Sonnet 5.6**
+- The Claude (API key) model list now includes Claude Opus 5.6 and Claude Sonnet 5.6, released on December 21, 2026. They are the recommended Opus and Sonnet. They cost the same as the 5.5 models. `idt stats` and ImageDescriber's cost estimates price them.
+- Claude Haiku 5.5 stays the default model.
+- Opus 5.5 and Sonnet 5.5 are still in the list.
+
 ## [4.9.3] - 2026-12-19
 
 ### ✨ New Features

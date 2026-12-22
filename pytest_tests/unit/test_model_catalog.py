@@ -122,10 +122,10 @@ def test_a_live_entry_cannot_overwrite_recorded_limits():
 
 
 def test_curated_wins_for_every_metadata_field():
-    merged = catalog.merge("claude", _live(("claude-opus-5-5", "Bogus", 1)))
-    entry = next(e for e in merged if e.id == "claude-opus-5-5")
+    merged = catalog.merge("claude", _live(("claude-opus-5-6", "Bogus", 1)))
+    entry = next(e for e in merged if e.id == "claude-opus-5-6")
 
-    assert entry.name == "Claude Opus 5.5"
+    assert entry.name == "Claude Opus 5.6"
     assert entry.cost == "$$$"
     assert entry.recommended is True
     assert entry.description and entry.description != catalog.NEW_MODEL_NOTE
