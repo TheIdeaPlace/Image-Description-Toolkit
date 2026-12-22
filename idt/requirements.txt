@@ -17,7 +17,7 @@
 # ----------------------------------------------------------------------------
 Pillow>=13.0.0          # Image processing (all components)
 requests>=2.34.2        # HTTP requests for AI providers
-ollama>=0.6.3           # Ollama Python client
+ollama>=0.6.5           # Ollama Python client
 psutil>=7.2.2           # System/hardware information for environment logging
 
 # HEIC/HEIF Support (Strongly recommended for iPhone/iOS photos)
@@ -28,8 +28,8 @@ pillow-heif>=1.9.0     # HEIC/HEIF image format support (iPhone photos)
 piexif>=1.1.3           # Write EXIF metadata to extracted video frames
 
 # Cloud AI Provider SDKs (used by both scripts and GUI)
-openai>=3.60.0            # OpenAI official SDK (retry logic, token tracking, streaming)
-anthropic>=2.14.0         # Anthropic Claude official SDK (retry logic, token tracking, streaming)
+openai>=3.74.1            # OpenAI official SDK (retry logic, token tracking, streaming)
+anthropic>=2.23.0         # Anthropic Claude official SDK (retry logic, token tracking, streaming)
 
 # The Claude Code provider's claude lookup, child environment and sign-in check
 # (theideaplace_appkit.cli_agents). Pinned to an app-kit commit; kept in step with ../requirements.txt.
@@ -60,7 +60,7 @@ pillow-heif>=1.9.0     # HEIC/HEIF image format conversion
 # ----------------------------------------------------------------------------
 # DEVELOPMENT & TESTING
 # ----------------------------------------------------------------------------
-tqdm>=4.70.1            # Progress bars (optional, nice-to-have)
+tqdm>=4.70.2            # Progress bars (optional, nice-to-have)
 pytest>=9.2.0           # Unit testing framework
 pytest-mock>=3.17.0      # Test mocking utilities
 pytest-cov>=7.1.0       # Test coverage reporting
