@@ -212,6 +212,17 @@ from app-kit (#561), `--showgui` refusing options it can't pass on (#468) and fi
 ImageDescriber on a Mac (#201, Mac checks still open), and ImageDescriber's copy choice
 applying to a new workspace (#569, the one GUI change, heard with JAWS and NVDA).
 
+### 4.9.4: the HTML gallery
+
+**Theme:** a gallery of thousands of photos that loads quickly, keeps your folders, and reads
+well with a screen reader.
+
+**Areas:** the HTML gallery and its dialog. Issues #591 to #598, filed 12/28/2026 from a real
+3,021-photo export. Also in it: Claude Opus 5.6 and Sonnet 5.6 (#589).
+
+Left for later: one page per folder for very large exports, sorting by date taken, and a link
+from a frame to its video (all optional in #595 and #596), and #123.
+
 ### 4.10: plain text where people read, and video frames that stay put
 
 **Theme:** what you read in the lists and exports is clean, and a workspace's frames are

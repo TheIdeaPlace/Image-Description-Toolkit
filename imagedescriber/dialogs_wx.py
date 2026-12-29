@@ -1881,11 +1881,11 @@ class ExportHtmlGalleryDialog(wx.Dialog):
 
     _STYLES = [
         ('card_grid',     '&Card Grid',
-         'Responsive thumbnail grid — ideal for browsing large collections'),
+         'Thumbnails with their descriptions; each photo opens in a full-screen viewer'),
         ('photo_essay',   '&Photo Essay',
          'Full-width alternating image and description — magazine-style layout'),
         ('lightbox_grid', '&Lightbox Grid',
-         'Thumbnail grid with keyboard-accessible full-size image viewer'),
+         'Thumbnails only; each photo opens with its description in a full-screen viewer'),
         ('simple_list',   '&Simple List',
          'Linear list with full images and descriptions — maximum accessibility, no JavaScript'),
     ]
@@ -1898,7 +1898,10 @@ class ExportHtmlGalleryDialog(wx.Dialog):
         )
         self._style_radios: dict = {}
         self._init_ui()
-        self.SetSize((580, 700))
+        # At least tall enough for every control: a fixed height can cut off the
+        # buttons at larger text sizes.
+        best = self.GetBestSize()
+        self.SetSize((max(580, best.width), max(700, best.height)))
         self.Centre()
         # Opens on the style choice (#428), the first thing to decide.
         wx.CallAfter(self._selected_style_radio().SetFocus)
@@ -2000,11 +2003,21 @@ class ExportHtmlGalleryDialog(wx.Dialog):
         opts_box = wx.StaticBox(self, label='Options')
         opts_sizer = wx.StaticBoxSizer(opts_box, wx.VERTICAL)
 
-        self._metadata_cb = wx.CheckBox(
-            self, label='&Include photo metadata (date, location, camera)',
-            name='Include photo metadata'
+        # The date is on by default. Location and camera are a separate choice,
+        # off by default, as a gallery is often published (#597).
+        self._date_cb = wx.CheckBox(
+            self, label='Include the &date each photo was taken',
+            name='Include the date each photo was taken'
         )
-        set_accessible_name(self._metadata_cb, 'Include photo metadata (date, location, camera)')
+        set_accessible_name(self._date_cb, 'Include the date each photo was taken')
+        self._date_cb.SetValue(True)
+        opts_sizer.Add(self._date_cb, 0, wx.ALL, 6)
+
+        self._metadata_cb = wx.CheckBox(
+            self, label='&Include location and camera',
+            name='Include location and camera'
+        )
+        set_accessible_name(self._metadata_cb, 'Include location and camera')
         opts_sizer.Add(self._metadata_cb, 0, wx.ALL, 6)
 
         self._open_browser_cb = wx.CheckBox(
@@ -2077,6 +2090,7 @@ class ExportHtmlGalleryDialog(wx.Dialog):
             'output_dir':            self._path_ctrl.GetValue().strip(),
             'title':                 self._title_ctrl.GetValue().strip() or 'Image Gallery',
             'style':                 selected_style,
+            'include_date':          self._date_cb.GetValue(),
             'include_metadata':      self._metadata_cb.GetValue(),
             'open_in_browser':       self._open_browser_cb.GetValue(),
             'description_selection': desc_sel,

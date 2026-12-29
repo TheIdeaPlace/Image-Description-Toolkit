@@ -1376,13 +1376,36 @@ The **Descriptions** menu's Copy items (Copy Description, Copy Image Path, Copy 
 
 **Export HTML Gallery**
 
-**File → Export HTML Gallery...** (`Ctrl+Shift+H`) produces an interactive gallery:
+**File → Export HTML Gallery...** (`Ctrl+Shift+H`) makes a web page of your described pictures, in a folder you choose. Open `index.html` in any browser, or put the whole folder on a web site. No server or internet connection is needed.
 
-- Responsive design (works on desktop and mobile browsers)
-- Thumbnails with full descriptions visible on click
-- Search built in
-- No server required; open directly in any browser
-- Customizable title
+Choose one of four styles:
+
+- **Card Grid:** a thumbnail and description for each photo. Each opens in a full-screen viewer.
+- **Photo Essay:** large photos and their descriptions side by side.
+- **Lightbox Grid:** thumbnails only. Each opens in the viewer, with its description.
+- **Simple List:** one photo after another with its description. No JavaScript.
+
+What's on the page:
+
+- **Folders:** a section for each folder of your photos, with its name as a heading. Folders whose names start with a year come first, oldest first. When there is more than one, Contents at the top links to each.
+- **Video frames:** together under the video's name, in time order. Each says how far into the video it is.
+- **Alt text:** the first sentence of each photo's description. The whole description is on the page or in the viewer.
+- **Date:** when each photo was taken, if the photo says. Clear **Include the date each photo was taken** to leave it out.
+- **Location and camera:** only if you check **Include location and camera**. The photos in the gallery's `images` folder are copies of your files, so a location saved inside a photo is still in its copy.
+
+In the viewer:
+
+| Key | What it does |
+|---|---|
+| Right Arrow, Left Arrow | Next photo, previous photo |
+| Home, End | First photo, last photo |
+| Escape | Close, and go back to that photo in the page |
+
+The viewer opens on the Next button. After it are Full size, which opens the photo by itself in a new tab, and Close. With JAWS or NVDA, the arrow keys may move the screen reader's own cursor instead, so use the Previous and Next buttons. Each move says the photo's number, its folder and the first sentence of its description. The full description is under the photo to read when you want it. On a phone or tablet, swipe left or right.
+
+To send someone one photo from a gallery on a web site, open it in the viewer and copy the page's address, which ends in something like `#photo-20`.
+
+The folder has the page, your photos in `images`, and, for the two grid styles, small copies in `thumbs`. HEIC and TIFF pictures are converted to JPEG in the gallery, because most browsers can't show them.
 
 **Embed Descriptions into Images**
 
@@ -2290,7 +2313,7 @@ The CLI uses no ANSI color codes in interactive mode (`idt guideme`) and all out
 - Skip navigation link at the top of the page
 - Proper HTML5 landmark regions (`<main>`, `<nav>`, `<header>`, `<footer>`)
 - Correct heading hierarchy (single H1 per page)
-- All images have `alt` attributes set to the AI-generated description
+- All images have alt text. In the gallery it's the first sentence of the description; in reports it's the file name and "described below", because the description follows
 - Tables use `<caption>` and `<th scope>` attributes
 - No color-only information
 - Works without JavaScript

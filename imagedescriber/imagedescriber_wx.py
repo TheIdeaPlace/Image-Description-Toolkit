@@ -6587,8 +6587,9 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         dlg.Destroy()
 
         try:
-            # The per-image copy loop dominates export time.
-            total_imgs = sum(1 for i in self.workspace.items.values() if i.descriptions)
+            # Copying each photo and making its thumbnail is nearly all the time.
+            total_imgs = sum(1 for i in self.workspace.items.values()
+                             if i.descriptions and i.item_type not in ("chat", "video"))
             result = self._run_with_progress(
                 "Exporting gallery", total_imgs,
                 lambda cb: gallery_exporter.export_gallery(
