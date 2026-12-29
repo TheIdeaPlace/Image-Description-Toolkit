@@ -1430,9 +1430,27 @@ _VIEWER_JS = """\
         if (viewer.open) { move(index); return; }
         byId('viewer-live').textContent = '';
         document.documentElement.classList.add('viewer-open');
-        viewer.showModal();
+        // Filled first, so the dialog has its name, "Photo 3 of 120" and the
+        // folder, when it opens and a screen reader reads it.
         show(index);
+        viewer.showModal();
+        updateScrolling();
         focusMove();
+    }
+
+    // From a link to one photo, nothing has said what the photo is.
+    function openFromHash() {
+        var index = indexFromHash();
+        if (index < 0) { return; }
+        var wasOpen = viewer.open;
+        open(index);
+        if (!wasOpen) {
+            setTimeout(function () {
+                if (viewer.open && current === index) {
+                    byId('viewer-live').textContent = photos[index].alt;
+                }
+            }, 500);
+        }
     }
 
     function indexFromHash() {
@@ -1511,10 +1529,8 @@ _VIEWER_JS = """\
     });
 
     window.addEventListener('resize', updateScrolling);
-    window.addEventListener('hashchange', function () {
-        if (indexFromHash() >= 0) { open(indexFromHash()); }
-    });
-    if (indexFromHash() >= 0) { open(indexFromHash()); }
+    window.addEventListener('hashchange', openFromHash);
+    openFromHash();
 }());
 """
 
