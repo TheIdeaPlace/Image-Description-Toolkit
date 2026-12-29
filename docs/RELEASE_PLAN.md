@@ -212,7 +212,7 @@ from app-kit (#561), `--showgui` refusing options it can't pass on (#468) and fi
 ImageDescriber on a Mac (#201, Mac checks still open), and ImageDescriber's copy choice
 applying to a new workspace (#569, the one GUI change, heard with JAWS and NVDA).
 
-### 4.9.4: the HTML gallery
+### 4.9.4: the HTML gallery (published 12/29/2026)
 
 **Theme:** a gallery of thousands of photos that loads quickly, keeps your folders, and reads
 well with a screen reader.

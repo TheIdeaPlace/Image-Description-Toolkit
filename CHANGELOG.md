@@ -1,4 +1,4 @@
-## [4.9.4] - unreleased
+## [4.9.4] - 2026-12-29
 
 ### ✨ Improvements
 
