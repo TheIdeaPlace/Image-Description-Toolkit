@@ -92,3 +92,25 @@ def test_focus_is_queued_for_the_style_choice(monkeypatch):
     finally:
         dlg.Destroy()
         del app
+
+
+def test_the_date_is_on_and_location_and_camera_are_off(dialog):
+    """#597: a gallery is often published, so where a photo was taken is a
+    choice, and the date isn't tied to it."""
+    options = dialog.get_options()
+    assert options["include_date"] is True and options["include_metadata"] is False
+    dialog._date_cb.SetValue(False)
+    dialog._metadata_cb.SetValue(True)
+    options = dialog.get_options()
+    assert options["include_date"] is False and options["include_metadata"] is True
+
+
+def test_every_control_fits_in_the_window(dialog):
+    best, size = dialog.GetBestSize(), dialog.GetSize()
+    assert size.height >= best.height and size.width >= best.width
+
+
+def test_no_two_controls_share_an_alt_letter(dialog):
+    letters = [c.GetLabel().replace("&&", "").partition("&")[2][:1].lower()
+               for c in dialog.GetChildren() if "&" in c.GetLabel().replace("&&", "")]
+    assert len(letters) == len(set(letters)) and "d" in letters
