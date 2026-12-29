@@ -1,0 +1,7 @@
+Image Description Toolkit 4.9.4 is out for Windows and Mac. Turn a folder of photos into a web gallery where the alt text says what's in each picture, not its file name.
+
+Photos open in a full-screen viewer, the page follows your folders, and big galleries load much faster.
+
+https://github.com/TheIdeaPlace/Image-Description-Toolkit/releases/tag/v4.9.4
+
+#Accessibility #AltText #ScreenReader #AI

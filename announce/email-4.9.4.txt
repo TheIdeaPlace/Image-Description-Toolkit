@@ -1,0 +1,36 @@
+To: projects@theideaplace.net
+From: kelly@theideaplace.net
+Subject: Image Description Toolkit 4.9.4: photo galleries that say what's in the photos
+
+Hello everyone,
+
+Image Description Toolkit 4.9.4 is out for Windows and Mac. This release is about the web page you get from Export HTML Gallery in ImageDescriber, which turns a folder of described photos into a gallery you can open in any browser or put on a web site.
+
+What's new in galleries
+
+- Alt text is the first sentence of each photo's description. It used to be the file name.
+- Photos open in a full-screen viewer with Previous, Next, Full size and Close buttons. Each move says the photo's number, its folder and one sentence about it. The full description is under the photo when you want it. On a phone, you can swipe.
+- The page follows your folders. Each folder is a heading with its number of photos, and Contents links to each one. Photos from different events are no longer mixed together.
+- Frames taken from a video are together under the video's name, in time order, and each says how far into the video it is.
+- Large galleries load much faster, because the page uses small copies of the photos until you open one.
+- Every photo has its own link, so you can send someone straight to one picture.
+- The date each photo was taken now shows. Location and camera are off unless you turn them on in the export window. One thing to know before you publish a gallery: if a photo file has a location saved inside it, the gallery's copy has it too.
+- iPhone HEIC photos and TIFF files are converted so every browser can show them.
+
+To get these changes in a gallery you already have, export it again to a new folder.
+
+Claude Opus 5.6 and Claude Sonnet 5.6 are also in the Claude model list, at the same prices as the 5.5 models. Haiku 5.5 is still the default.
+
+Getting it
+
+If you already have Image Description Toolkit, ImageDescriber offers the update on its daily check, or choose Check for Updates from the Help menu. To get it for the first time, or to read the release notes:
+
+https://github.com/TheIdeaPlace/Image-Description-Toolkit/releases/tag/v4.9.4
+
+Questions and feedback
+
+To talk about this release, reply to this message or write to projects@theideaplace.net. Either way it goes to everyone on the list. You can also open an issue on GitHub, at https://github.com/TheIdeaPlace/Image-Description-Toolkit/issues.
+
+All my projects are listed at https://theideaplace.net/projects
+
+Kelly
