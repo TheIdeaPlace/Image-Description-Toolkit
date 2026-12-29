@@ -111,6 +111,8 @@ def test_every_control_fits_in_the_window(dialog):
 
 
 def test_no_two_controls_share_an_alt_letter(dialog):
-    letters = [c.GetLabel().replace("&&", "").partition("&")[2][:1].lower()
-               for c in dialog.GetChildren() if "&" in c.GetLabel().replace("&&", "")]
+    # Not OK and Cancel: wx gives them letters on a Mac, where Alt letters do nothing.
+    labels = [c.GetLabel().replace("&&", "") for c in dialog.GetChildren()
+              if c.GetId() not in (wx.ID_OK, wx.ID_CANCEL)]
+    letters = [label.partition("&")[2][:1].lower() for label in labels if "&" in label]
     assert len(letters) == len(set(letters)) and "d" in letters
