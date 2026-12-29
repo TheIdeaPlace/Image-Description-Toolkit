@@ -24,7 +24,7 @@ from .converter import load_for_api, save_heic_copy
 from .image_item import Description, ImageItem
 from .metadata import ImageMetadata, MetadataExtractor, NominatimGeocoder
 from .project import Project
-from .providers.base import BaseProvider
+from .providers.base import BaseProvider, DescriptionResult, EmptyAnswerError
 from .scanner import is_heic
 from .workspace import Workspace, WorkspaceItem, WorkspaceDescription
 
@@ -112,6 +112,13 @@ def describe_with_refusal_fallback(describe, prompt_name: str, prompt_text: str,
             if not _chain_says(exc, "prompt_may_help"):
                 raise
     raise refusal
+
+
+def _description_text(result: DescriptionResult) -> str:
+    """A provider may report output tokens even when it returned only whitespace."""
+    if not result.text or not result.text.strip():
+        raise EmptyAnswerError(f"{result.model} returned an empty description.")
+    return result.text
 
 
 def _accepts_heic(provider) -> bool:
@@ -219,7 +226,7 @@ class Pipeline:
             )
 
             desc = Description.create(
-                text=result.text,
+                text=_description_text(result),
                 model=result.model,
                 provider=result.provider,
                 prompt_name=prompt_name,
@@ -771,7 +778,7 @@ class WorkspacePipeline:
             )
 
             desc = WorkspaceDescription.create(
-                text=result.text,
+                text=_description_text(result),
                 provider=result.provider,
                 model=result.model,
                 prompt_name=prompt_name,
