@@ -28,7 +28,7 @@ Each Windows zip holds a folder: unzip it and run the exe inside, keeping the
 No Python required. The Windows installer is signed; the macOS build is signed and
 notarized.
 
-For what's new in 4.9.3, see the [4.9.3 release notes](docs/release-notes-v4.9.3.md).
+For what's new in 4.9.4, see the [4.9.4 release notes](docs/release-notes-v4.9.4.md).
 
 ### Quick Start
 
@@ -74,7 +74,7 @@ idt update
 ## Documentation
 
 ### User Guides
-- **[Release Notes (v4.9.3)](docs/release-notes-v4.9.3.md)** - What IDT is and what's in 4.9.3
+- **[Release Notes (v4.9.4)](docs/release-notes-v4.9.4.md)** - What IDT is and what's in 4.9.4
 - **[User Guide](docs/USER_GUIDE.md)** - Complete usage instructions, including the full CLI reference
 - **[macOS Setup](MACOS_SETUP.md)** - macOS installation and usage
 

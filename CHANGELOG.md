@@ -1,11 +1,33 @@
-## [Unreleased]
+## [4.9.4] - unreleased
 
 ### ✨ Improvements
+
+**The HTML gallery: a full-screen viewer, folders, thumbnails and alt text (#591 to #598)**
+- Card Grid and Lightbox Grid open a photo in one shared full-screen viewer (`<dialog>`). It has Previous, Next, Full size and Close buttons, and the description underneath. Left and Right Arrow move, Home and End go to the first and last photo, and Escape closes. On a phone, swipe. Card Grid had no way to see a photo larger, and Lightbox Grid gave the photo half the window (#592, #593).
+- A move in the viewer announces "Photo 4 of 120", the folder and the first sentence of the description. It used to announce the whole description. Focus starts on Next, and closing returns to the photo that was showing.
+- Each photo has its own address, `index.html#photo-20`, which opens the viewer on it.
+- Every photo is a link to its full-size file, in all four layouts, so Ctrl+click and a browser without JavaScript work.
+- Alt text is the first sentence of the photo's description, up to about 150 characters. It was the file name. The file name is used only when there is no description text (#594).
+- The page has a section for each folder, with its name and photo count as the heading, and Contents lists the folders, not every photo. Folders whose names start with a year come first, oldest first. Files sort by number, so `2.jpg` is before `10.jpg`. The grids no longer have a heading for each photo; Photo Essay and Simple List keep theirs, a level down (#595).
+- `images/` keeps your folders, so the same file name in two folders keeps its name. `_1` is added only when two files would still land on one name (#595).
+- Frames from a video are together under "Stills from video PICT0103.AVI", in time order, and each says how far into the video it is (#596).
+- The grids load thumbnails from a new `thumbs/` folder, at most 480 pixels on the longer side, not the full-size photos. A damaged photo is shown as far as it can be read, with a warning, and a read that fails, as OneDrive's online-only files can, is tried again (#591).
+- Export HTML Gallery has two choices where it had one: "Include the date each photo was taken", on, and "Include location and camera", off (#597).
 
 **Claude Opus 5.6 and Claude Sonnet 5.6**
 - The Claude (API key) model list now includes Claude Opus 5.6 and Claude Sonnet 5.6, released on December 21, 2026. They are the recommended Opus and Sonnet. They cost the same as the 5.5 models. `idt stats` and ImageDescriber's cost estimates price them.
 - Claude Haiku 5.5 stays the default model.
 - Opus 5.5 and Sonnet 5.5 are still in the list.
+
+### 🐛 Bug Fixes
+
+**The HTML gallery**
+- The photo date, location and camera now show. The gallery looked for them under names ImageDescriber stopped using, so "Include photo metadata" showed nothing for pictures described in current versions. The date and camera also come from the photo itself when the description has none, as with pictures described by `idt describe`. A file's modified date is never shown as the photo's date. Cards with no metadata no longer have an empty element (#597).
+- The footer links to this project. It linked to another account on GitHub (#598).
+- HEIC and TIFF pictures are converted to JPEG in the gallery. They were copied as they are, and most browsers can't show them.
+- Chats saved in the workspace are left out. Each one gave a "Source file not found" warning. A video with a description of its own is left out with a warning, rather than copied and shown as a broken picture; its frames are in the gallery.
+- Photo Essay shows the whole photo. It cropped each one to fill its half of the page.
+- Small gray text on the page background now meets the 4.5 to 1 contrast minimum. It was 4.45 to 1.
 
 ## [4.9.3] - 2026-12-19
 
