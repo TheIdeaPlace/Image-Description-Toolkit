@@ -7,7 +7,8 @@ from pathlib import Path
 import pytest
 
 from idt_core.workspace import Workspace
-from idt_core.pipeline import WorkspacePipeline, RunOptions
+from idt_core.pipeline import Pipeline, WorkspacePipeline, RunOptions
+from idt_core.project import Project
 from idt_core.providers.base import DescriptionResult
 
 
@@ -48,6 +49,36 @@ def src(tmp_path):
     _make_jpeg(root / "a.jpg")
     _make_jpeg(root / "b.jpg")
     return root
+
+
+@pytest.mark.parametrize("workspace", [False, True], ids=["project", "workspace"])
+@pytest.mark.parametrize("text", ["", " \n\t"])
+def test_blank_answer_stays_undescribed_and_can_be_retried(tmp_path, monkeypatch, workspace, text):
+    src = tmp_path / "Pics"
+    _make_jpeg(src / "a.jpg")
+    provider = FakeProvider()
+    answer = DescriptionResult(text=text, provider="ollama", model="moondream", output_tokens=1)
+    monkeypatch.setattr(provider, "describe", lambda *_: answer)
+    if workspace:
+        store = Workspace.create(tmp_path / "WS")
+        store.add_source_folder(src)
+        pipeline = WorkspacePipeline(store, provider)
+    else:
+        store = Project.open(src)
+        pipeline = Pipeline(store, provider)
+
+    options = RunOptions(prompt_text="Describe.")
+    failed, = pipeline.run(options)
+    assert not failed.success
+    assert "empty description" in failed.error.lower()
+    assert not any(item.described for item in store.items())
+
+    # A single token can still be a meaningful answer.
+    answer.text = "Cat"
+    saved, = pipeline.run(options)
+    assert saved.success
+    item, = store.items()
+    assert item.active_description.text == "Cat"
 
 
 def test_describe_writes_into_bundle_and_leaves_originals(tmp_path, src):
