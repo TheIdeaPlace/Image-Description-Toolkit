@@ -5,6 +5,7 @@
 **Load From URL, and other commands used before anything is open (#602)**
 - Load From URL works when nothing is open. After you accepted the workspace name it said "Couldn't save nytimes_....idtw: 'NoneType' object has no attribute 'to_dict'". Save and Save As failed the same way, and Extract Video Frames and Describe Video did nothing after you chose a video.
 - When the web page can't be reached or the website refuses it, ImageDescriber says so and why. It said "Downloaded 0 images from URL".
+- `idt download` gives the same plain reason when a page can't be downloaded.
 - A failed download closes its progress window.
 - Stop, in the progress window and in Stop All Processing, stops a download. Pictures already downloaded are kept, and aren't processed. Pause is off during a download.
 - A batch, another download, or opening another workspace waits until a download finishes or is stopped. They shared one progress window, and the pictures could go into the wrong workspace.

@@ -36,3 +36,33 @@ def test_a_failed_fetch_sets_fetch_error(tmp_path, monkeypatch):
     monkeypatch.setattr(d._session, "get", refuse)
     assert d.download() == (0, 0)
     assert "403 Forbidden" in d.fetch_error
+
+
+def test_idt_download_says_why_in_plain_words(tmp_path):
+    """`idt download` against a local site that answers 403, as a real process."""
+    import subprocess
+    import sys
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from pathlib import Path
+
+    class Refuse(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_error(403)
+
+        def log_message(self, *a): pass
+
+    server = HTTPServer(("127.0.0.1", 0), Refuse)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        root = Path(__file__).resolve().parents[2]
+        done = subprocess.run(
+            [sys.executable, str(root / "cli" / "main.py"), "download",
+             f"http://127.0.0.1:{server.server_address[1]}/", str(tmp_path / "site")],
+            capture_output=True, text=True, timeout=60)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert done.returncode == 1
+    assert "refused the request (403 Forbidden)" in done.stderr
+    assert "Traceback" not in done.stderr
