@@ -34,13 +34,18 @@ well, so this page covers all the recent changes. The downloads are at the end.
 
 ### Embedding a description leaves the picture alone
 
-- **Only the metadata changes.** TIFF, PNG and WebP pictures used to be saved again when a
-  description was embedded. Animated PNG and WebP pictures were cut to one frame, WebP pictures
-  lost some quality, and PNG pictures lost their date, orientation, resolution, ratings and
-  keywords. JPEG pictures lost their resolution. TIFFs with
-  uncompressed pages of different sizes could be damaged
-  ([#608](https://github.com/TheIdeaPlace/Image-Description-Toolkit/issues/608)). Pictures embedded
-  with an earlier version aren't repaired; embed again from the originals.
+IDT reads your original pictures but doesn't change them. When you embed descriptions, it
+writes them into copies. The one exception is **Embed into original files** in
+ImageDescriber's Embed Descriptions window. It is off by default, and asks you to confirm
+that it modifies your originals.
+
+- **Only the metadata changes,** in a copy or in an original you chose to embed into. TIFF, PNG
+  and WebP pictures used to be saved again when a description was embedded. Animated PNG and
+  WebP pictures were cut to one frame, WebP pictures lost some quality, and PNG pictures lost
+  their date, orientation, resolution, ratings and keywords. JPEG pictures lost their
+  resolution. TIFFs with uncompressed pages of different sizes could be damaged
+  ([#608](https://github.com/TheIdeaPlace/Image-Description-Toolkit/issues/608)). Copies made
+  with an earlier version aren't repaired; embed again from your originals.
 - **An error leaves the picture as it was.** If the disk fills up or a drive is disconnected, the
   picture isn't touched. Before, it could be left empty or cut short.
 - **More TIFFs work on Windows:** uncompressed grayscale, RGBA and CMYK ones used to fail.
