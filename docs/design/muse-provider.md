@@ -1,6 +1,6 @@
 # Muse provider family — Design
 
-**Status:** draft for review (2027-01-02). No code on this branch; feedback goes on the PR, not here.
+**Status:** draft for review (2027-01-02, decisions recorded same day). No code on this branch; feedback goes on the PR, not here.
 **Audience:** developers implementing Muse support in IDT.
 **Tracks:** issue #605. That issue is the build tracker; this document is the plan it builds.
 
@@ -39,6 +39,7 @@ Measured 2027-01-02 against the live service and CLI. No code changes were made 
 | Reasoning defaults are high/max | Spark default `high`, Ember/Wonder default `max` ([docs](https://dev.meta.ai/docs/muse-ember)); CLI pilot at default burned 3,094 reasoning tokens vs 17 at `minimal` |
 | `META_API_KEY` always overrides CLI login | `muse login --help` says so verbatim; `muse logout` does not touch it |
 | Official pay-per-token rates | Wonder $4/$20, Spark $1.25/$4.25, Ember 1.1 $0.07/$0.35, cached input $0.20/$0.15/$0.002 ([pricing](https://dev.meta.ai/docs/pricing-rate-limits)); Ember 1.0 has long-context tiers past 200K input, 1.1 has none |
+| Repeated `--image` keeps order | Two-image probe attributed Image 1/2 correctly (net-worth screenshot vs numbers graphic); `--contributor-mode off` accepted (exit 0) |
 | All six have 1,048,576 context | Model pages; Ember max output 524,288 (Spark/Wonder max output unpublished — record `None`, per the catalog contract) |
 
 **API verification: done.** Billing was set up on the Meta team on 2027-01-02 and the wire shape is now verified live: usage object carries `prompt_tokens`/`completion_tokens` plus `completion_tokens_details.reasoning_tokens` (OpenAI's shape exactly); unknown models fail with 404 `model_not_found` ("The requested model was not found…"); and `reasoning_effort: "minimal"` is accepted. The `minimal` default is load-bearing, not caution: at default effort a 120-token cap returned `finish_reason: length` with all 120 tokens burned on reasoning and no text; the same call at `minimal` returned a correct one-sentence description with 58 reasoning tokens.
@@ -70,11 +71,12 @@ New module `idt_core/providers/muse_code.py`, modeled on `codex.py` (subscriptio
 **One run per picture.** Measured working command:
 
 ```
-muse exec --model <id> --reasoning-effort minimal --image=<file>
-  --prompt-file <file> --workspace <empty-scratch> --disable-web-tools --json
+muse exec --model <id> --reasoning-effort minimal --contributor-mode off
+  --image=<file> --prompt-file <file> --workspace <empty-scratch>
+  --disable-web-tools --json
 ```
 
-Prompt in a file (never argv), empty scratch workspace so no project or settings leak in, `--disable-web-tools` so a describing run cannot browse. Parse JSONL: join `run.output.delta` texts, take tokens from `run.usage`, require `run.terminal.completed`. Expose a `run_muse` generator yielding `("message", …)`/`("result", …)` like `run_codex`, so cancellation is `gen.close()` killing the `ProcessTree`, and chat can stream.
+Prompt in a file (never argv), empty scratch workspace so no project or settings leak in, `--disable-web-tools` so a describing run cannot browse. `--contributor-mode off` is hardcoded on every run IDT spawns, with no setting to turn it on (decision §9.2): subscriptions default to Contributor, which lets Meta train on content — including the user's photos. Parse JSONL: join `run.output.delta` texts, take tokens from `run.usage`, require `run.terminal.completed`. Expose a `run_muse` generator yielding `("message", …)`/`("result", …)` like `run_codex`, so cancellation is `gen.close()` killing the `ProcessTree`, and chat can stream.
 
 **Model list.** From `muse exec --list-models` (5 models, no metadata), cached by the catalog like Codex's: `listed` source, no curated table. Default: Ember 1.1.
 
@@ -88,7 +90,7 @@ Prompt in a file (never argv), empty scratch workspace so no project or settings
 
 **Finding the binary.** `muse` resolves to a `muse.cmd` shim; cmd.exe re-reads arguments, so app-kit's finder must return the native binary beside it, as `find_claude`/`find_codex` do. Verify what the installer lays down (including a non-PATH GUI launch).
 
-**Chat.** Feasible in principle — deltas stream, unlike Codex exec. Two verify items before committing: multi-turn transcripts where images sit mid-history (`--image` attaches per run, so placement may not survive — the reason Codex is `chat=False`), and whether images are accepted in anything but the latest user turn. Proposal: ship describe + chat together if both verify cleanly in a day of probing; otherwise ship `chat=False` and revisit. The registry makes either a one-line call.
+**Chat: ships in v1.** Deltas stream (unlike Codex exec), and the ordering probe (§2) shows repeated `--image` flags arrive in order with correct attribution. Each turn is one exec: the transcript serialized as text plus every transcript image re-attached in transcript order. Within-turn placement is an ordered image block after the text — exactly what IDT's OpenAI chat formatter already sends, so fidelity matches the API providers. The one behavior to confirm during implementation is a mid-transcript image reference ("the dog in the first picture") over two turns; if it fails, fall back to `chat=False` rather than shipping a subtly wrong chat.
 
 **Overhead note.** Each exec carries ~45K input tokens of agent scaffolding (measured). Subscription-billed, so no dollar cost — but it is why each picture takes ~27 s, and why `--reasoning-effort minimal` is mandatory, not optional.
 
@@ -100,7 +102,7 @@ Every item is a small, named edit. Nothing here invents a pattern; each follows 
 
 | File | Change |
 |---|---|
-| `idt_core/providers/registry.py` | Two `ProviderCapabilities` entries. `muse`: API key, streaming, system prompt, image+text MIME types, 50 MB image cap. `muse-code`: no key (subscription), streaming, system prompt, image MIME types (+text if chat ships). Aliases (`meta`→`muse`? `muse code`/`muse_code`→`muse-code`). Picker entries: `Muse (API key)` and `Muse (Muse plan, via Muse CLI)`, grouped with each other per #578. Both join `COMMAND_LINE_PROVIDERS`. |
+| `idt_core/providers/registry.py` | Two `ProviderCapabilities` entries. `muse`: API key, streaming, system prompt, image+text MIME types (no PDF — decision §9.4), 50 MB image cap. `muse-code`: no key (subscription), streaming, system prompt, image+text MIME types. Aliases: `meta`→`muse`; `muse code`/`muse_code`/`musecode`→`muse-code`. Picker entries: `Muse (API key)` and `Muse (Muse plan, via Muse CLI)`, grouped with each other per #578. Both join `COMMAND_LINE_PROVIDERS`. |
 | `idt_core/providers/catalog.py` | `muse` curated table hookup + live merge; `muse-code` live-only (`listed`, like Codex). Both join `_LIVE_PROVIDERS`; `_fetch` dispatches to their fetchers. |
 | `idt_core/keys.py` | `ENV_VARS["muse"] = "MODEL_API_KEY"` (Meta's documented API variable; the CLI's `META_API_KEY` is a different thing — see §9). Config aliases for `muse`. No legacy key files for a new provider (nothing old to be compatible with). `muse-code` needs no entry (no key). |
 | `idt_core/pricing.py` | `_TABLE_PROVIDER["muse"]` → app-kit's Meta table (§6); `NO_PER_TOKEN_CHARGE["muse-code"] = "Muse plan"`. |
@@ -130,7 +132,7 @@ Precedent (`find_claude`, `codex_child_environment`, the price table) puts CLI h
 
 CI carries no provider keys, so the suite stays hermetic; live checks are manual (as today: the codebase's "real-service check" comments are the precedent).
 
-* **Unit (windowless, CI):** catalog merge with an all-`created: 0` listing; listing filters (whole-token, curated/`keep` survival, `--all` bypass); describe-param mapping incl. `minimal` effort and `max_completion_tokens`; `scrub` on `LLM_…` keys; `_test_muse` against a fake client (ok / 401 / 402 / 429 shapes); registry caps + picker labels; chat formatters (images in user turns only; multi-turn placement for muse-code if chat ships); muse-code JSONL parsing over **recorded real fixtures** under `pytest_tests/fixtures/muse_exec/` (success, sign-in failure, allowance-exhausted, timeout), mirroring `codex_exec/`; sign-in probe parsing for every observed output.
+* **Unit (windowless, CI):** catalog merge with an all-`created: 0` listing; listing filters (whole-token, curated/`keep` survival, `--all` bypass); describe-param mapping incl. `minimal` effort and `max_completion_tokens`; `scrub` on `LLM_…` keys; `_test_muse` against a fake client (ok / 401 / 402 / 429 shapes); registry caps + picker labels; chat formatters (images in user turns only); PDF attach refusal for `muse` with the honest message; `build_command` test asserting `--contributor-mode off` is always present; muse-code JSONL parsing over **recorded real fixtures** under `pytest_tests/fixtures/muse_exec/` (success, sign-in failure, allowance-exhausted, timeout, two-image ordering), mirroring `codex_exec/`; sign-in probe parsing for every observed output.
 * **Coverage floors** for new/changed modules in `pyproject.toml`.
 * **GUI (VM):** pickers list both providers on all platforms; Configure API Keys add/replace/delete/test the Muse key; Test Key result box wording; batch smoke (`--limit 2`) per provider; chat smoke per chat-enabled provider; keyboard walk of every touched dialog (Tab order, no menu-bar stops).
 * **Manual live matrix (needs §2 billing resolved):** describe incl. refusal, 404-model, 429, 402, timeout; chat incl. attachments; HEIC direct-send rejection (proves `accepts_heic = False`); CLI signed-out, mid-batch expiry, exhausted allowance, and `META_API_KEY`-exported guard (must refuse before billing API).
@@ -145,16 +147,16 @@ Sequencing: phase 0 app-kit → phase 1 `muse` API end to end → phase 2 `muse-
 
 ---
 
-## 9. Open questions for review
+## 9. Decisions (recorded 2027-01-02)
 
-1. **Env var:** `MODEL_API_KEY` only (Meta's API name), or also accept the CLI's `META_API_KEY`? Proposal: only `MODEL_API_KEY`; the two names meaning two billing paths is exactly the confusion the billing guard exists to prevent.
-2. **Contributor mode on CLI runs:** subscriptions default to Contributor (Meta may train on content, including the user's photos). Proposal: pass `--contributor-mode off` on every IDT-spawned run — privacy default, at the cost of faster allowance burn. This needs an explicit decision either way.
-3. **muse-code chat:** ship with chat if the §4 probes verify in a day, else `chat=False` first? Proposal: time-box the probes; describe-only is an acceptable v1.
-4. **PDF chat attachments** for `muse`: verify the Chat Completions file-part shape on Meta's endpoint, or leave PDFs out initially? Proposal: leave out until verified — a failing turn is worse than an honest "not supported".
-5. **Spark/Wonder `max_output`:** proposal `None` (unknown) per the catalog contract until Meta publishes figures — callers use their documented fallbacks.
-6. **Picker labels:** `Muse (API key)` / `Muse (Muse plan, via Muse CLI)` — wordy but consistent with the Codex pattern. Alternatives welcome.
-7. **Wonder Full:** confirm out of scope.
-8. ~~**402 billing on Kelly's key** blocks all of §3's verification~~ — resolved 2027-01-02: billing is set up and §3's wire shape is verified (see §2).
+1. **Env var: `MODEL_API_KEY` only.** Meta's documented API variable. The CLI's `META_API_KEY` selects a different billing path (subscription vs API), and accepting both reintroduces exactly the confusion the billing guard exists to prevent. Document the distinction in the Configuration Guide.
+2. **Contributor mode: hardcoded off, no override.** Every IDT-spawned `muse` run passes `--contributor-mode off`; there is no setting to turn it on. Decided by Kelly: Meta must not train on users' images. Accepted cost: Standard-mode allowance burns faster than Contributor.
+3. **muse-code chat: ships in v1.** The ordering probe (§2) settled it: repeated `--image` keeps order with correct attribution, matching API-chat fidelity. One confirmation run during implementation (mid-transcript reference over two turns); `chat=False` fallback if it fails.
+4. **PDF: not supported.** Decided by Kelly. `muse` attachments are images + text only; PDFs are refused at attach time with an honest message. Revisit only if Meta documents the Chat Completions file-part shape and a user asks.
+5. **Spark/Wonder `max_output`: `None` (unknown).** Per the catalog contract — never invent numbers. Callers use their documented fallbacks; fill in if Meta publishes figures.
+6. **Picker labels: `Muse (API key)` / `Muse (Muse plan, via Muse CLI)`.** Wordy but consistent with the Codex pattern from #578, and each names what it bills.
+7. **Wonder Full: out of scope.** No API; CLI selection undocumented.
+8. ~~**402 billing blocked §3 verification**~~ — resolved 2027-01-02 (see §2).
 
 ---
 
@@ -164,3 +166,4 @@ Sequencing: phase 0 app-kit → phase 1 `muse` API end to end → phase 2 `muse-
 * `muse exec --list-models`: `muse-wonder-1.0`, `muse-ember-1.1`, `muse-ember-1.0`, `muse-spark-1.3`, `muse-spark-1.2`.
 * Batch: 11/11 pictures described, exit 0 each, 21–30 s each; usage e.g. 45–47K input tokens (agent scaffolding, cached on repeats), 300–1,000 output tokens, 11–224 reasoning tokens at `minimal` (vs 3,094 at default `max`).
 * Descriptions judged impressive: prompt-following (subject-first, left-to-right, foreground/middle/background), accurate small-text reading in screenshots, honest blur handling; one garbled sentence in eleven runs.
+* Ordering probe: one exec with `--image net-worth.png --image numbers.jpeg` and `--contributor-mode off` returned "Image 1: A dark-mode net worth app screen…" / "Image 2: Large black text reading "10 - 25 - 60"…" — correct attribution in attach order, exit 0.
