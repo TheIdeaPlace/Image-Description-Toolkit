@@ -2191,8 +2191,7 @@ class DownloadProcessingWorker(threading.Thread):
             if WebImageDownloader is None:
                 error_msg = "WebImageDownloader not available. Missing BeautifulSoup4 library."
                 logger.error(error_msg)
-                evt = WorkflowFailedEventData(error=error_msg)
-                wx.PostEvent(self.parent_window, evt)
+                self._post_failure(error_msg)
                 return
             
             # Create downloader instance
@@ -2209,6 +2208,11 @@ class DownloadProcessingWorker(threading.Thread):
             # Download images
             downloaded_count, failed_count = downloader.download()
             
+            if downloader.fetch_error:
+                # The page never arrived. It used to end as "Downloaded 0 images".
+                self._post_failure(downloader.fetch_error)
+                return
+
             logger.info(f"Download complete: {downloaded_count} images downloaded, {failed_count} failed")
 
             # Use the actual subfolder the downloader created (domain+title+timestamp).
@@ -2243,8 +2247,14 @@ class DownloadProcessingWorker(threading.Thread):
                 logger.error(f"Could not write crash log: {log_err}")
             
             # Post failure event
-            evt = WorkflowFailedEventData(error=str(e))
-            wx.PostEvent(self.parent_window, evt)
+            self._post_failure(str(e))
+
+    def _post_failure(self, error: str):
+        """Tell the main window the download failed. step_name marks it as the
+        download's, so its progress window is closed."""
+        evt = WorkflowFailedEventData(error=error)
+        evt.step_name = "download"
+        wx.PostEvent(self.parent_window, evt)
     
     def _post_progress(self, current: int, total: int, status: str):
         """

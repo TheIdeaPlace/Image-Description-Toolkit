@@ -251,6 +251,27 @@ def _download_one(
 # WebImageDownloader — standalone URL scraper used by the ImageDescriber GUI
 # ---------------------------------------------------------------------------
 
+def fetch_error_text(exc: Exception) -> str:
+    """Why a web page couldn't be fetched, in words for an error box."""
+    import requests
+
+    response = getattr(exc, "response", None)
+    if response is not None:
+        status = f"{response.status_code} {response.reason or ''}".strip()
+        if response.status_code in (401, 403, 429):
+            return (f"The website refused the request ({status}). Some websites "
+                    "don't allow programs to download their pages.")
+        return f"The website returned an error ({status})."
+    if isinstance(exc, requests.exceptions.Timeout):
+        return "The website took too long to respond."
+    if isinstance(exc, requests.exceptions.SSLError):
+        return "A secure connection to the website couldn't be made."
+    if isinstance(exc, requests.exceptions.ConnectionError):
+        return ("The website couldn't be reached. Check the address and your "
+                "internet connection.")
+    return str(exc) or type(exc).__name__
+
+
 class WebImageDownloader:
     """Download images from a web page into a timestamped subdirectory.
 
@@ -284,6 +305,9 @@ class WebImageDownloader:
         self.verbose = verbose
         self.progress_callback = progress_callback
         self.actual_output_dir = self.output_dir
+        # Why the page itself couldn't be fetched, or None. download() returns (0, 0)
+        # then, the same as for a page with no pictures.
+        self.fetch_error: Optional[str] = None
         self._seen_hashes: set = set()
         self.logger = logging.getLogger(__name__)
 
@@ -312,6 +336,7 @@ class WebImageDownloader:
             resp.raise_for_status()
         except Exception as exc:
             self.logger.error(f"Failed to fetch {self.url}: {exc}")
+            self.fetch_error = fetch_error_text(exc)
             return 0, 0
 
         soup = BeautifulSoup(resp.text, "html.parser")

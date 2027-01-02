@@ -1,3 +1,13 @@
+## [Unreleased]
+
+### 🐛 Bug Fixes
+
+**Load From URL, and other commands used before anything is open (#602)**
+- Load From URL works when nothing is open. After you accepted the workspace name it said "Couldn't save nytimes_....idtw: 'NoneType' object has no attribute 'to_dict'". Save and Save As failed the same way, and Extract Video Frames and Describe Video did nothing after you chose a video.
+- When a website can't be reached or refuses the download, ImageDescriber says so and why. It said "Downloaded 0 images from URL".
+- A failed download closes its progress window.
+- After a download without processing, describing one picture updates the list again.
+
 ## [4.9.4] - 2026-12-29
 
 ### ✨ Improvements

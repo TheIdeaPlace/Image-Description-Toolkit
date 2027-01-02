@@ -5969,6 +5969,15 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
             default = False
         return bool(self.config.get('copy_originals', default))
 
+    def _ensure_workspace(self) -> None:
+        """Make an empty workspace in memory when none is open.
+
+        ImageDescriber starts with no workspace (``self.workspace`` is None) until
+        pictures are loaded. A command that can be the first thing used, and that saves
+        or adds items, calls this before touching ``self.workspace``."""
+        if self.workspace is None:
+            self.workspace = ImageWorkspace(new_workspace=True)
+
     def _ensure_saved_bundle(self, context: str = "this operation") -> bool:
         """Guarantee a real .idtw bundle exists before writing derived files.
 
@@ -6254,6 +6263,8 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
 
         bundle_path = Path(parent_dir) / name
         try:
+            # Load From URL and Save can come here with nothing open yet.
+            self._ensure_workspace()
             # Snapshot the GUI model on the main thread before handing off.
             snap_seq = self._checkpointer.snapshot_seq()
             ws_dict = self.workspace.to_dict()
@@ -7366,10 +7377,9 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
             logger.info("Detected download completion")
             output_dir = Path(event.output_dir)
 
-            # Close progress dialog
-            if self.batch_progress_dialog:
-                self.batch_progress_dialog.Close()
-                self.batch_progress_dialog = None
+            # Close the progress dialog and clear _batch_active, which stayed set after a
+            # download: the list then wasn't updated when one picture was described.
+            self._close_progress_dialog()
 
             # Get all downloaded images
             valid_extensions = {'.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.tiff'}
@@ -7710,6 +7720,9 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
 
     def on_workflow_failed(self, event):
         """Handle workflow failures"""
+        if getattr(event, 'step_name', None) == "download":
+            self._on_download_failed(event.error)
+            return
         worker = getattr(event, 'worker', None)
         if worker is not None and worker is self.batch_worker:
             # The describe batch itself crashed. Stop the frame extraction
@@ -7735,6 +7748,22 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         # Restore focus to image list after dialog
         self._focus_current_mode()
         self.SetStatusText("Workflow failed", 0)
+
+    def _on_download_failed(self, error: str) -> None:
+        """Load From URL failed: close its progress window, then say why."""
+        settings = getattr(self, 'current_download_settings', None) or {}
+        if hasattr(self, 'current_download_settings'):
+            del self.current_download_settings
+        self.download_worker = None
+        self._close_progress_dialog()
+        doc_name = Path(self.workspace_file).name if self.workspace_file else "Untitled"
+        self.update_window_title("ImageDescriber", doc_name)
+        self.Raise()
+        self.SetFocus()
+        show_error(self, f"Couldn't download images from {settings.get('url') or 'the URL'}."
+                         f"\n\n{error}")
+        self._focus_current_mode()
+        self.SetStatusText("Download failed", 0)
 
     # Directory scan event handlers (for async file loading performance)
     def on_files_discovered(self, event):
@@ -8633,6 +8662,7 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
             selected_video = file_path
 
             # Add video to workspace if not already present
+            self._ensure_workspace()
             if selected_video not in self.workspace.items:
                 item = ImageItem(selected_video, "video")
                 self.workspace.add_item(item)
@@ -8703,6 +8733,7 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
             selected_video = file_path
 
             # Add video to workspace if not already present
+            self._ensure_workspace()
             if selected_video not in self.workspace.items:
                 item = ImageItem(selected_video, "video")
                 self.workspace.add_item(item)
@@ -8812,6 +8843,7 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
             return
 
         # Show batch progress dialog
+        self._batch_active = True
         if BatchProgressDialog:
             self._start_batch_meters(options)
             self.batch_progress_dialog = BatchProgressDialog(
