@@ -15,7 +15,7 @@
 # ----------------------------------------------------------------------------
 # CORE DEPENDENCIES (Required for all usage)
 # ----------------------------------------------------------------------------
-Pillow>=13.0.0          # Image processing (all components)
+Pillow>=13.1.0          # Image processing (all components)
 requests>=2.25.0        # HTTP requests for AI providers
 ollama>=0.6.3           # Ollama Python client
 psutil>=5.9.0           # System/hardware information for environment logging

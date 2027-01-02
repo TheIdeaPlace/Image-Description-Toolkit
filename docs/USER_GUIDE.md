@@ -1938,6 +1938,10 @@ The tool:
 
 **Where images land:** Both the CLI and the GUI put downloads inside the workspace bundle, at `<workspace>.idtw/derived/downloads/<page title>-<timestamp>/`, never in a separate folder next to the workspace. In the CLI, `idt download <url> [directory]` resolves the workspace exactly like `idt describe --workspace` does: omit `[directory]` and it's named after the URL's domain under the workspace root (`~/Documents/idt` by default, see `idt config`); pass a name or path to target a specific workspace. Run `idt download <url> --describe` and check the printed `Location:` and `Workspace:` lines for the exact path. In the GUI, **File → Load Images From URL...** downloads into the current bundle's `derived/downloads/` folder (prompting you to save a workspace first if none is open yet).
 
+**Stopping a download:** In the GUI, press **Stop** in the progress window, or choose **Process → Stop All Processing** (Ctrl+.). Pictures already downloaded are kept, and aren't processed. While a download runs, ImageDescriber doesn't start a batch or another download, or open another workspace.
+
+**If a page can't be downloaded:** IDT says why. "The website refused the request (403 Forbidden)" means the site doesn't allow programs to download its pages. You can save such a page from your browser as a complete web page, then describe the folder of pictures that saves.
+
 **Common use case:** Generate accessibility-compliant alt text for images on an existing web page, then compare the AI-generated description with the existing alt text stored in the workspace.
 
 ---

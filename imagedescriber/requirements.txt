@@ -16,7 +16,7 @@ wxPython>=4.3.2        # Cross-platform GUI framework
 # ----------------------------------------------------------------------------
 # REQUIRED - Image Processing
 # ----------------------------------------------------------------------------
-Pillow>=13.0.0         # Image processing
+Pillow>=13.1.0         # Image processing
 pillow-heif>=1.9.0    # HEIC/HEIF image support
 opencv-python>=5.1.0.95 # Video frame extraction
 numpy>=2.5.5          # Array operations (required by opencv)

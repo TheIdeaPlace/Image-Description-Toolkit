@@ -44,7 +44,7 @@ theideaplace-appkit @ https://github.com/TheIdeaPlace/app-kit/archive/fc7d34bb7a
 # Pillow resizes images before upload to the OpenAI API. pillow-heif lets an
 # iPhone HEIC be converted to JPEG on the way in, which every provider needs
 # because none of them decode HEIC.
-Pillow>=13.0.0         # Image processing
+Pillow>=13.1.0         # Image processing
 pillow-heif>=1.9.0     # HEIC/HEIF image support
 
 # ----------------------------------------------------------------------------

@@ -223,6 +223,15 @@ well with a screen reader.
 Left for later: one page per folder for very large exports, sorting by date taken, and a link
 from a frame to its video (all optional in #595 and #596), and #123.
 
+### 4.9.5: downloads, and commands used with nothing open
+
+**Theme:** the first command in a new window works, and a download can fail, or be stopped,
+without leaving anything behind.
+
+**Areas:** ImageDescriber's Load Images From URL, Save, Save As and video commands (#602), and
+blank answers in `idt describe` (#474). Also in it: embedding that changes only the metadata and
+never risks the picture (#608). Left for later: #604.
+
 ### 4.10: plain text where people read, and video frames that stay put
 
 **Theme:** what you read in the lists and exports is clean, and a workspace's frames are
