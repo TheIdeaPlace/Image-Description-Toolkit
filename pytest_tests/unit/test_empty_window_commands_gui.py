@@ -124,18 +124,36 @@ def site():
 
 
 def _wait(done, what, timeout=15.0):
-    """Run a real event loop until done(). wx.Yield without one runs no timers."""
+    """Run a real event loop until done(). wx.Yield without one runs no timers, and
+    stepping through a loop with Dispatch() blocks forever on a Mac when it's idle."""
     end = time.monotonic() + timeout
     loop = wx.GUIEventLoop()
-    with wx.EventLoopActivator(loop):
-        while not done():
-            if time.monotonic() > end:
-                pytest.fail(f"{what} didn't finish")
-            wx.GetApp().ProcessPendingEvents()
-            while loop.Pending():
-                loop.Dispatch()
-            loop.ProcessIdle()
-            time.sleep(0.02)
+    result = []
+
+    def check(_event):
+        # An exception here would be swallowed by wx, and the loop would never end.
+        try:
+            finished = bool(done())
+        except Exception as exc:                                    # noqa: BLE001
+            result.append(exc)
+        else:
+            if finished:
+                result.append(True)
+            elif time.monotonic() > end:
+                result.append(False)
+        if result:
+            timer.Stop()
+            loop.Exit()
+
+    owner = wx.EvtHandler()
+    timer = wx.Timer(owner)
+    owner.Bind(wx.EVT_TIMER, check, timer)
+    timer.Start(20)
+    loop.Run()
+    if isinstance(result[0], Exception):
+        raise result[0]
+    if not result[0]:
+        pytest.fail(f"{what} didn't finish")
 
 
 def _run_events(seconds):
