@@ -1,4 +1,4 @@
-## [Unreleased]
+## [4.9.5] - unreleased
 
 ### 🐛 Bug Fixes
 
@@ -10,6 +10,9 @@
 - Stop, in the progress window and in Stop All Processing, stops a download. Pictures already downloaded are kept, and aren't processed. Pause is off during a download.
 - A batch, another download, or opening another workspace waits until a download finishes or is stopped. They shared one progress window, and the pictures could go into the wrong workspace.
 - After a download without processing, describing one picture updates the list again.
+
+**Blank descriptions**
+- `idt describe` counts a blank answer from a provider as a failure, and the picture stays undescribed, so the next run tries it again. It was saved as a description with no text (#474, #601).
 
 ## [4.9.4] - 2026-12-29
 
