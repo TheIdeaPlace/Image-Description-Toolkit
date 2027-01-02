@@ -76,6 +76,7 @@ def frame(_frame, monkeypatch, tmp_path):
 
 class Site:
     hold: threading.Event
+    asked: threading.Event
 
 
 @pytest.fixture
@@ -100,6 +101,7 @@ def site():
         def do_GET(self):
             kind, body = pages.get(self.path, (None, b""))
             if self.path == "/one.jpg":
+                asked.set()
                 hold.wait(20)
             self.send_response(200 if kind else 403 if self.path == "/refused" else 404)
             self.send_header("Content-Type", kind or "text/plain")
@@ -111,7 +113,8 @@ def site():
 
     hold = threading.Event()         # cleared, the first picture doesn't arrive
     hold.set()
-    Site.hold = hold
+    asked = threading.Event()        # set once the first picture is requested
+    Site.hold, Site.asked = hold, asked
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_address[1]}/"
@@ -228,6 +231,8 @@ def test_a_running_download_refuses_other_jobs_and_stops(frame, site, monkeypatc
         assert all("still being downloaded" in str(i) for i in frame.test_infos)
         assert frame.download_worker is worker and frame.batch_progress_dialog is window
         frame.test_infos.clear()
+        # Stop while a picture is on its way, not while the page is still being read.
+        _wait(Site.asked.is_set, "asking for the first picture")
         frame.on_stop_batch()                          # what the Stop button calls
         rows = [window.stats_list.GetString(i) for i in range(window.stats_list.GetCount())]
         assert any("finishing the current picture" in row for row in rows)
