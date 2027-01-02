@@ -123,13 +123,24 @@ def site():
     server.server_close()
 
 
-def _wait(done, what, timeout=30.0):
+def _wait(done, what, timeout=15.0):
+    """Run a real event loop until done(). wx.Yield without one runs no timers."""
     end = time.monotonic() + timeout
-    while not done():
-        if time.monotonic() > end:
-            pytest.fail(f"{what} didn't finish")
-        wx.SafeYield()
-        time.sleep(0.02)
+    loop = wx.GUIEventLoop()
+    with wx.EventLoopActivator(loop):
+        while not done():
+            if time.monotonic() > end:
+                pytest.fail(f"{what} didn't finish")
+            wx.GetApp().ProcessPendingEvents()
+            while loop.Pending():
+                loop.Dispatch()
+            loop.ProcessIdle()
+            time.sleep(0.02)
+
+
+def _run_events(seconds):
+    until = time.monotonic() + seconds
+    _wait(lambda: time.monotonic() > until, "waiting")
 
 
 def _accept_download_of(url, monkeypatch, process_after=False):
@@ -244,6 +255,78 @@ def test_a_running_download_refuses_other_jobs_and_stops(frame, site, monkeypatc
     assert "Download stopped." in str(frame.test_infos[0])
     assert "Downloaded 1 images" in str(frame.test_infos[0]), "the one that arrived is kept"
     assert frame.batch_progress_dialog is None and frame._batch_busy_message() is None
+
+
+def _start_held_download(frame, site, monkeypatch):
+    """A download whose first picture doesn't arrive until Site.hold is set."""
+    Site.hold.clear()
+    _accept_download_of(site, monkeypatch)
+    frame.on_load_from_url(None)
+    _wait(Site.asked.is_set, "asking for the first picture")
+
+
+def test_stop_all_processing_stops_a_download_with_one_message(frame, site, monkeypatch):
+    import imagedescriber_wx
+    monkeypatch.setattr(imagedescriber_wx, "ask_yes_no", lambda *a, **k: True)
+    _start_held_download(frame, site, monkeypatch)
+    window = frame.batch_progress_dialog
+    frame.on_stop_all_processing(None)
+    assert window._stopping
+    Site.hold.set()
+    _wait(lambda: frame.test_infos, "stopping")
+    _run_events(0.5)
+    assert len(frame.test_infos) == 1 and "Download stopped." in str(frame.test_infos[0])
+
+
+def test_a_cancelled_close_leaves_the_download_running(frame, site, monkeypatch):
+    """The download ends while "save changes?" is open. Its result waits for the answer."""
+    from types import SimpleNamespace
+    _start_held_download(frame, site, monkeypatch)
+    window, worker = frame.batch_progress_dialog, frame.download_worker
+    during = []
+
+    def answer_cancel():
+        Site.hold.set()
+        _wait(lambda: not worker.is_alive(), "the download")
+        _run_events(0.6)             # long enough for a retry or two
+        during.append(list(frame.test_infos))
+        return False
+    monkeypatch.setattr(frame, "confirm_unsaved_changes", answer_cancel)
+    vetoed = []
+    frame.on_close(SimpleNamespace(CanVeto=lambda: True, Veto=lambda: vetoed.append(1)))
+
+    assert vetoed and during == [[]], "nothing opened over the question"
+    assert frame.batch_progress_dialog is window and window.IsShown()
+    assert frame._batch_busy_message(), "still busy until the result is handled"
+    _wait(lambda: frame.test_infos, "the result")
+    assert "Download stopped" not in str(frame.test_infos[0])
+    assert "Downloaded 2 images" in str(frame.test_infos[0])
+    assert frame._batch_busy_message() is None and frame.batch_progress_dialog is None
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="native Windows message boxes")
+def test_the_result_waits_for_an_open_message_box(frame, site, monkeypatch):
+    """A real Windows message box, closed from another thread once the download ended."""
+    import ctypes
+    _start_held_download(frame, site, monkeypatch)
+    worker, during = frame.download_worker, []
+    title = "IDT test box"
+
+    def close_box():
+        Site.hold.set()
+        worker.join(20)
+        time.sleep(1)
+        during.append(list(frame.test_infos))
+        box = ctypes.windll.user32.FindWindowW(None, title)
+        ctypes.windll.user32.PostMessageW(box, 0x0010, 0, 0)      # WM_CLOSE
+
+    closer = threading.Thread(target=close_box)
+    wx.CallLater(500, closer.start)
+    wx.MessageBox("Open while the download ends.", title, wx.OK, frame)
+    closer.join(20)
+    assert during == [[]], "nothing opened over the box"
+    _wait(lambda: frame.test_infos, "the result")
+    assert "Downloaded 2 images" in str(frame.test_infos[0])
 
 
 def test_a_download_that_crashes_is_reported(frame, site, monkeypatch):

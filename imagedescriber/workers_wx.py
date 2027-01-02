@@ -2213,6 +2213,8 @@ class DownloadProcessingWorker(threading.Thread):
             
             # Download images
             downloaded_count, failed_count = downloader.download()
+            if not self.parent_window:
+                return                       # the app closed meanwhile
             
             if downloader.fetch_error and not self._stop_event.is_set():
                 # The page never arrived. It used to end as "Downloaded 0 images".

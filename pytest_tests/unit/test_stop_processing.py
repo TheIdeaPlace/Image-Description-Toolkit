@@ -243,7 +243,7 @@ def test_on_close_uses_the_shared_inventory():
     m = re.search(r"# Stop all background workers.*?workers_stopped\s*=\s*[^\n]+",
                   _SRC, re.DOTALL)
     assert m, "could not find the on_close worker shutdown block"
-    assert "self._stop_all_workers()" in m.group(0), (
+    assert "self._stop_all_workers(" in m.group(0), (
         "on_close should reuse the shared worker inventory rather than "
         "re-listing workers inline"
     )
