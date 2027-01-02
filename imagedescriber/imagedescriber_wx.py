@@ -3230,7 +3230,11 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
             download_dir,
             settings
         )
-        self.download_worker.start()
+        try:
+            self.download_worker.start()
+        except RuntimeError as exc:          # no thread to be had
+            self._on_download_failed(str(exc))
+            return
 
         # Show progress in status bar
         self.SetStatusText(f"Downloading images from {settings['url']}...", 0)
@@ -7402,9 +7406,13 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
             if self._defer_download_event(event, self.on_workflow_complete):
                 return
             logger.info("Detected download completion")
+            # Asked of the worker too: Yes to "Stop downloading?" can come after the last
+            # picture, while this result waited for that question to close.
+            stopped = (getattr(event, 'stopped', False)
+                       or (self.download_worker is not None
+                           and self.download_worker.stop_requested()))
             # Its worker posts this as its last act and may still be alive; it is done.
             self.download_worker = None
-            stopped = getattr(event, 'stopped', False)
             user_elsewhere = self._user_in_another_window()
             output_dir = Path(event.output_dir)
 

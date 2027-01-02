@@ -278,6 +278,45 @@ def test_stop_all_processing_stops_a_download_with_one_message(frame, site, monk
     assert len(frame.test_infos) == 1 and "Download stopped." in str(frame.test_infos[0])
 
 
+def test_yes_to_stop_counts_when_the_download_ended_during_the_question(
+        frame, site, monkeypatch):
+    """Processing must not start, and send pictures to a provider, after Yes to Stop."""
+    import imagedescriber_wx
+    started = []
+
+    class Options:
+        def __init__(self, *a, **k): pass
+        def ShowModal(self): return wx.ID_OK
+        def Destroy(self): pass
+        def get_config(self):
+            return {"provider": "ollama", "model": "m", "prompt_style": "narrative"}
+
+    monkeypatch.setattr(imagedescriber_wx, "ProcessingOptionsDialog", Options)
+    monkeypatch.setattr(frame, "auto_process_downloaded_images",
+                        lambda *a, **k: started.append(a))
+    Site.hold.clear()
+    _accept_download_of(site, monkeypatch, process_after=True)
+    frame.on_load_from_url(None)
+    worker = frame.download_worker
+    box_open = []
+    monkeypatch.setattr(frame, "_native_box_open", lambda: bool(box_open))
+
+    def answer_yes(*a, **k):
+        box_open.append(1)
+        Site.hold.set()
+        _wait(lambda: not worker.is_alive(), "the download")
+        _run_events(0.5)
+        box_open.clear()
+        return True
+    monkeypatch.setattr(imagedescriber_wx, "ask_yes_no", answer_yes)
+    frame.on_stop_all_processing(None)
+    _wait(lambda: started or frame.test_infos, "the result")
+    _run_events(0.5)
+
+    assert started == []
+    assert len(frame.test_infos) == 1 and "Download stopped." in str(frame.test_infos[0])
+
+
 def test_a_cancelled_close_leaves_the_download_running(frame, site, monkeypatch):
     """The download ends while "save changes?" is open. Its result waits for the answer."""
     from types import SimpleNamespace

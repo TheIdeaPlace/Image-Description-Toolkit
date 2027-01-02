@@ -2183,6 +2183,9 @@ class DownloadProcessingWorker(threading.Thread):
     def stop(self):
         """Stop after the picture being downloaded. Those already here are kept."""
         self._stop_event.set()
+
+    def stop_requested(self) -> bool:
+        return self._stop_event.is_set()
     
     def run(self):
         """Run the download process."""
