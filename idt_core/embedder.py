@@ -1,8 +1,13 @@
 """
-Embedder — writes AI descriptions into image metadata copies.
+Embedder — writes AI descriptions into image metadata.
 
-Source files are NEVER modified. Copies go to <project>.idt/embedded/,
-mirroring the source directory structure.
+Copies go to <project>.idt/embedded/, mirroring the source directory structure, and the
+source files aren't touched. Only ImageDescriber's "Embed into original files" passes an
+original, through embed_image_file(source, text, source).
+
+Only metadata is changed, in every format: the image data is copied byte for byte, never
+decoded and saved again. Re-saving through Pillow lost animations, page sizes, color
+profiles and dates, and changed pixels (#608). The finished file is then swapped in whole.
 
 For JPEG (the primary format):
   - EXIF UserComment   → Windows "Comments" column in Explorer
@@ -27,9 +32,14 @@ from __future__ import annotations
 
 import html as _html
 import io
+import os
 import re
 import shutil
+import struct
+import sys
+import tempfile
 import xml.etree.ElementTree as ET
+import zlib
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -109,22 +119,73 @@ def embed_image_file(
     _embed_by_format(dest, description)
 
 
-def _save_over(img, path: Path, fmt: str, **options) -> None:
-    """Save *img* over the file it was opened from, without risking that file.
+def _replace_contents(path: Path, data: bytes) -> None:
+    """Make *data* the contents of *path*, or raise and leave the file as it was.
 
-    The finished file is built in memory first. Image.save(path) empties the file before
-    it has read everything it needs from it: with Pillow 13.1 an LZW TIFF then failed and
-    was left at 0 bytes, and any error partway through lost the picture the same way.
+    The data goes to a new file in the same folder, which then takes the picture's place.
+    Writing over the picture empties it first, so a full disk or a dropped drive lost it.
     """
-    finished = io.BytesIO()
-    img.save(finished, fmt, **options)
-    path.write_bytes(finished.getvalue())
+    path = Path(os.path.realpath(path))          # replace what a link points to, not the link
+    if not os.access(path, os.W_OK):
+        raise PermissionError(f"{path.name} is read-only.")
+    handle, name = tempfile.mkstemp(prefix=".idt-", suffix=".tmp", dir=path.parent)
+    temp = Path(name)
+    try:
+        with os.fdopen(handle, "wb") as out:
+            out.write(data)
+            out.flush()
+            os.fsync(out.fileno())
+        _swap_in(temp, path)
+    except BaseException:
+        # If the picture itself has gone, the new file is the only copy: keep it.
+        if path.exists():
+            temp.unlink(missing_ok=True)
+        raise
+
+
+def _swap_in(temp: Path, path: Path) -> None:
+    """Put *temp* in *path*'s place, with the permissions and attributes *path* had."""
+    if sys.platform == "win32":
+        import ctypes
+        # Keeps the creation date, permissions, attributes and streams, as os.replace doesn't.
+        swap = ctypes.windll.kernel32.ReplaceFileW
+        swap.argtypes = [ctypes.c_wchar_p] * 3 + [ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p]
+        if swap(str(path), str(temp), None, 0, None, None):
+            return
+        # Some network drives don't support it.
+    elif sys.platform == "darwin":
+        import ctypes
+        # Permissions, and extended attributes: Finder's tags and comments.
+        ctypes.CDLL(None).copyfile(os.fsencode(path), os.fsencode(temp), None, 0b111)
+        os.utime(temp)
+    else:
+        shutil.copystat(path, temp)
+        os.utime(temp)
+    os.replace(temp, path)
+
+
+def _format_of(path: Path, data: bytes) -> str:
+    """The picture's real format from its first bytes: files from the web are often named
+    for another one. Only for files whose extension is one of the formats embedded into."""
+    if data.startswith(b"\xff\xd8"):
+        return "jpeg"
+    if data.startswith(_PNG_SIGNATURE):
+        return "png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    if data[:4] in (b"II*\0", b"MM\0*", b"II+\0", b"MM\0+"):
+        return "tiff"
+    raise RuntimeError(f"{path.name} isn't a JPEG, PNG, WebP or TIFF picture.")
+
+
+_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+_EMBED_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"}
 
 
 def _embed_by_format(path: Path, description: str) -> None:
-    """Dispatch to the right embedder for *path*'s extension.
+    """Dispatch to the right embedder for the picture at *path*.
 
-    Unknown formats are left alone: the copy still exists, it just carries no
+    Other extensions are left alone: the copy still exists, it just carries no
     description. Never guess a format -- running the JPEG segment writer over a
     TIFF corrupts the file, which is exactly what this dispatcher exists to stop.
 
@@ -133,15 +194,17 @@ def _embed_by_format(path: Path, description: str) -> None:
     ImageDescriber's own views, never in the picture's metadata.
     """
     description = strip_usage_line(description)
-    suffix = path.suffix.lower()
-    if suffix in (".jpg", ".jpeg"):
-        _embed_jpeg(path, description)
-    elif suffix == ".png":
-        _embed_png(path, description)
-    elif suffix == ".webp":
-        _embed_webp(path, description)
-    elif suffix in (".tif", ".tiff"):
-        _embed_tiff(path, description)
+    if path.suffix.lower() not in _EMBED_SUFFIXES:
+        return
+    embed = {"jpeg": _embed_jpeg, "png": _embed_png,
+             "webp": _embed_webp, "tiff": _embed_tiff}
+    data = path.read_bytes()
+    kind = _format_of(path, data)
+    try:
+        _replace_contents(path, embed[kind](data, description))
+    except Exception as exc:
+        label = {"jpeg": "JPEG", "png": "PNG", "webp": "WebP", "tiff": "TIFF"}[kind]
+        raise RuntimeError(f"{label} embed failed for {path.name}: {exc}") from exc
 
 
 class Embedder:
@@ -219,25 +282,22 @@ class Embedder:
 # JPEG embedding                                                       #
 # ------------------------------------------------------------------ #
 
-def _embed_jpeg(path: Path, description: str) -> None:
-    """Write EXIF ImageDescription + XMP dc:description into a JPEG in place."""
-    data = path.read_bytes()
-
+def _embed_jpeg(data: bytes, description: str) -> bytes:
+    """A JPEG's bytes with EXIF UserComment + XMP dc:description written."""
     # --- EXIF (lossless via piexif) ---
     try:
         import piexif
         import piexif.helper
         try:
-            exif_dict = piexif.load(str(path))
+            exif_dict = piexif.load(data)
         except Exception:
             exif_dict = {"0th": {}, "Exif": {}, "GPS": {}, "1st": {}}
         exif_dict["Exif"][piexif.ExifIFD.UserComment] = piexif.helper.UserComment.dump(
             description, encoding="unicode"
         )
-        exif_bytes = piexif.dump(exif_dict)
-        piexif.insert(exif_bytes, str(path))
-        # Reload after piexif writes it back
-        data = path.read_bytes()
+        out = io.BytesIO()
+        piexif.insert(piexif.dump(exif_dict), data, out)
+        data = out.getvalue()
     except Exception:
         pass   # EXIF failure is non-fatal; XMP will still be written
 
@@ -248,8 +308,7 @@ def _embed_jpeg(path: Path, description: str) -> None:
     else:
         xmp_str = _build_minimal_xmp(description)
 
-    modified = _inject_xmp_into_jpeg(data, xmp_str)
-    path.write_bytes(modified)
+    return _inject_xmp_into_jpeg(data, xmp_str)
 
 
 def _extract_xmp_from_jpeg(data: bytes) -> Optional[bytes]:
@@ -413,101 +472,150 @@ def _set_rdf_alt_text(dc_elem: ET.Element, text: str) -> None:
 # PNG embedding                                                        #
 # ------------------------------------------------------------------ #
 
-def _embed_png(path: Path, description: str) -> None:
-    """Write tEXt Description + XMP iTXt chunk into a PNG in place."""
+def _png_chunk(kind: bytes, body: bytes) -> bytes:
+    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+
+def _embed_png(data: bytes, description: str) -> bytes:
+    """A PNG's bytes with a Description text chunk and an XMP iTXt chunk."""
+    def international(keyword: bytes, text: str) -> bytes:
+        return _png_chunk(b"iTXt", keyword + b"\0\0\0\0\0" + text.encode("utf-8"))
+
     try:
-        from PIL import Image, PngImagePlugin
+        plain = _png_chunk(b"tEXt", b"Description\0" + description.encode("latin-1"))
+    except UnicodeEncodeError:
+        plain = international(b"Description", description)
+    # XMP is what Apple Photos and modern apps read.
+    ours = plain + international(b"XML:com.adobe.xmp", _build_minimal_xmp(description))
 
-        img = Image.open(path)
-        meta = PngImagePlugin.PngInfo()
-
-        # Preserve existing text chunks (except ones we're overwriting)
-        for key, val in (getattr(img, "text", {}) or {}).items():
-            if key not in ("Description", "XML:com.adobe.xmp"):
-                try:
-                    meta.add_text(key, val)
-                except Exception:
-                    pass
-
-        meta.add_text("Description", description)
-
-        # XMP as iTXt chunk — what Apple Photos and modern apps read
-        xmp_str = _build_minimal_xmp(description)
-        meta.add_itxt("XML:com.adobe.xmp", xmp_str, lang="", tkey="")
-
-        _save_over(img, path, "PNG", pnginfo=meta)
-    except Exception as exc:
-        raise RuntimeError(f"PNG embed failed for {path.name}: {exc}") from exc
+    out, pos, added = [_PNG_SIGNATURE], len(_PNG_SIGNATURE), False
+    while pos < len(data):
+        if pos + 12 > len(data):
+            raise ValueError("the file is damaged")
+        size, kind = struct.unpack(">I4s", data[pos:pos + 8])
+        end = pos + 12 + size
+        if end > len(data):
+            raise ValueError("the file is damaged")
+        replaced = (kind in (b"tEXt", b"zTXt", b"iTXt")
+                    and data[pos + 8:end - 4].split(b"\0", 1)[0]
+                    in (b"Description", b"XML:com.adobe.xmp"))
+        if kind == b"IDAT" and not added:
+            out.append(ours)
+            added = True
+        if not replaced:
+            out.append(data[pos:end])
+        pos = end
+        if kind == b"IEND":
+            break
+    if not added:
+        raise ValueError("the file is damaged")
+    out.append(data[pos:])                      # anything after the end, as it was
+    return b"".join(out)
 
 
 # ------------------------------------------------------------------ #
 # TIFF embedding                                                       #
 # ------------------------------------------------------------------ #
 
-def _embed_tiff(path: Path, description: str) -> None:
-    """Write ImageDescription + XPComment tags into a TIFF in place.
+def _embed_tiff(data: bytes, description: str) -> bytes:
+    """A TIFF's bytes with ImageDescription + XPComment tags on its first page.
 
-    TIFF keeps its tags in the IFD, not in JPEG APP segments, so this cannot
-    reuse _embed_jpeg: injecting an APP1 segment overwrites the "II*\\0" magic
-    and leaves a file nothing can open. Pillow rewrites the whole file,
-    carrying over the other tags it parsed into tag_v2.
+    The first page's tag list (IFD) is written again at the end of the file with the two
+    tags in it, and the header is pointed there. Every offset in a TIFF is from the start
+    of the file, so the pages and other tags stay valid where they are.
     """
+    order = "<" if data[:2] == b"II" else ">"
+    big = struct.unpack(order + "H", data[2:4])[0] == 43        # BigTIFF: 64-bit offsets
+    offset, count, slot, start_at = ("Q", "Q", 8, 8) if big else ("I", "H", 4, 4)
+    entry = struct.Struct(f"{order}HH{offset}{slot}s")
+
     try:
-        from PIL import Image, ImageSequence
+        start, = struct.unpack_from(order + offset, data, start_at)
+        total, = struct.unpack_from(order + count, data, start)
+        first = start + struct.calcsize(count)
+        entries = {}
+        for i in range(total):
+            tag, kind, number, value = entry.unpack_from(data, first + i * entry.size)
+            entries[tag] = (kind, number, value)
+        following, = struct.unpack_from(order + offset, data, first + total * entry.size)
+    except struct.error as exc:
+        raise ValueError("the file is damaged") from exc
 
-        img = Image.open(path)
+    out = bytearray(data)
 
-        # Multi-page TIFF is the normal shape for scanned documents, and a plain
-        # save() keeps only the frame currently seeked. Without save_all this
-        # silently drops pages 2..N — and in-place mode drops them off the only
-        # copy. Every frame is materialised before the write, because the write
-        # goes to the file still being read.
-        frames = [frame.copy() for frame in ImageSequence.Iterator(img)]
+    def add(tag: int, kind: int, value: bytes) -> None:
+        if len(value) <= slot:
+            stored = value.ljust(slot, b"\0")
+        else:
+            out.extend(b"\0" * (len(out) % 2))
+            stored = struct.pack(order + offset, len(out))
+            out.extend(value)
+        entries[tag] = (kind, len(value), stored)
 
-        # Read the IFD only after that iteration. seek() rewrites tag_v2 in
-        # place rather than handing back a new object, so tags set before
-        # iterating are silently wiped by the walk to the last page.
-        img.seek(0)
-        ifd = img.tag_v2
-        ifd[_TIFF_IMAGE_DESCRIPTION] = description
+    try:
+        add(_TIFF_IMAGE_DESCRIPTION, 2, description.encode("ascii", "replace") + b"\0")
         # XPComment is UCS-2 with a trailing NUL — what Windows Explorer reads
         # into its "Comments" column.
-        ifd[_TIFF_XP_COMMENT] = description.encode("utf-16-le") + b"\x00\x00"
-
-        extra = {"save_all": True, "append_images": frames[1:]} if len(frames) > 1 else {}
-        _save_over(frames[0], path, "TIFF", tiffinfo=ifd, **extra)
-    except Exception as exc:
-        raise RuntimeError(f"TIFF embed failed for {path.name}: {exc}") from exc
+        add(_TIFF_XP_COMMENT, 1, description.encode("utf-16-le") + b"\0\0")
+        out.extend(b"\0" * (-len(out) % 8))
+        struct.pack_into(order + offset, out, start_at, len(out))
+    except struct.error as exc:
+        raise ValueError("the file is too large for its format") from exc
+    out.extend(struct.pack(order + count, len(entries)))
+    for tag in sorted(entries):
+        out.extend(entry.pack(tag, *entries[tag]))
+    out.extend(struct.pack(order + offset, following))
+    return bytes(out)
 
 
 # ------------------------------------------------------------------ #
 # WebP embedding                                                       #
 # ------------------------------------------------------------------ #
 
-def _embed_webp(path: Path, description: str) -> None:
-    """Write EXIF UserComment into a WebP (requires re-save)."""
-    try:
-        import piexif
-        import piexif.helper
+def _embed_webp(data: bytes, description: str) -> bytes:
+    """A WebP's bytes with EXIF UserComment written."""
+    import piexif
+    import piexif.helper
+
+    chunks, pos, end = [], 12, 8 + struct.unpack("<I", data[4:8])[0]
+    if end > len(data):
+        raise ValueError("the file is damaged")
+    while pos + 8 <= end:
+        kind, size = struct.unpack("<4sI", data[pos:pos + 8])
+        if pos + 8 + size > end:
+            raise ValueError("the file is damaged")
+        chunks.append((kind, data[pos + 8:pos + 8 + size]))
+        pos += 8 + size + size % 2
+
+    exif_dict = {"0th": {}, "Exif": {}, "GPS": {}, "1st": {}}
+    for kind, body in chunks:
+        if kind == b"EXIF":
+            # piexif takes the JPEG form, with this prefix.
+            prefix = b"" if body.startswith(b"Exif\0\0") else b"Exif\0\0"
+            exif_dict = piexif.load(prefix + body)
+            break
+    exif_dict["Exif"][piexif.ExifIFD.UserComment] = piexif.helper.UserComment.dump(
+        description, encoding="unicode"
+    )
+    exif = piexif.dump(exif_dict)[6:]
+
+    if not any(kind == b"VP8X" for kind, _ in chunks):
+        # A plain file has no header for metadata: add one, with the picture's size.
         from PIL import Image
+        with Image.open(io.BytesIO(data)) as img:
+            width, height = img.size
+        lossless = next((body for kind, body in chunks if kind == b"VP8L"), b"")
+        alpha = 0x10 if len(lossless) > 4 and lossless[4] & 0x10 else 0
+        chunks.insert(0, (b"VP8X", bytes([alpha, 0, 0, 0])
+                          + (width - 1).to_bytes(3, "little")
+                          + (height - 1).to_bytes(3, "little")))
+    chunks = [(kind, bytes([body[0] | 0x08]) + body[1:] if kind == b"VP8X" else body)
+              for kind, body in chunks if kind != b"EXIF"]
+    # EXIF goes after the image data and before any XMP.
+    at = next((i for i, (kind, _) in enumerate(chunks) if kind == b"XMP "), len(chunks))
+    chunks.insert(at, (b"EXIF", exif))
 
-        try:
-            exif_dict = piexif.load(str(path))
-        except Exception:
-            exif_dict = {"0th": {}, "Exif": {}, "GPS": {}, "1st": {}}
-
-        exif_dict["Exif"][piexif.ExifIFD.UserComment] = piexif.helper.UserComment.dump(
-            description, encoding="unicode"
-        )
-        exif_bytes = piexif.dump(exif_dict)
-
-        img = Image.open(path)
-        lossless = img.info.get("lossless", False)
-        save_kwargs = {"exif": exif_bytes}
-        if lossless:
-            save_kwargs["lossless"] = True
-        else:
-            save_kwargs["quality"] = 95
-        _save_over(img, path, "WEBP", **save_kwargs)
-    except Exception as exc:
-        raise RuntimeError(f"WebP embed failed for {path.name}: {exc}") from exc
+    body = b"WEBP" + b"".join(
+        kind + struct.pack("<I", len(part)) + part + b"\0" * (len(part) % 2)
+        for kind, part in chunks)
+    return b"RIFF" + struct.pack("<I", len(body)) + body

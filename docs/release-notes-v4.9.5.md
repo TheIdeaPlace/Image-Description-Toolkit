@@ -32,11 +32,17 @@ well, so this page covers all the recent changes. The downloads are at the end.
 - **One job at a time.** While pictures are downloading, ImageDescriber doesn't start a batch
   or another download, or open another workspace. Wait for the download to finish, or stop it.
 
-### Safer embedding in TIFF, PNG and WebP pictures
+### Embedding a description leaves the picture alone
 
-- **An error while embedding a description no longer risks the picture.** IDT makes the whole
-  new file first, then replaces the old one. Before, a save that failed partway could leave the
-  picture empty ([#608](https://github.com/TheIdeaPlace/Image-Description-Toolkit/issues/608)).
+- **Only the metadata changes.** TIFF, PNG and WebP pictures used to be saved again when a
+  description was embedded. Animated PNG and WebP pictures were cut to one frame, WebP pictures
+  lost some quality, and PNG pictures lost their date, orientation and resolution. TIFFs with
+  uncompressed pages of different sizes could be damaged
+  ([#608](https://github.com/TheIdeaPlace/Image-Description-Toolkit/issues/608)). Pictures embedded
+  with an earlier version aren't repaired; embed again from the originals.
+- **An error leaves the picture as it was.** If the disk fills up or a drive is disconnected, the
+  picture isn't touched. Before, it could be left empty or cut short.
+- **More TIFFs work on Windows:** uncompressed grayscale, RGBA and CMYK ones used to fail.
 
 ### Blank descriptions
 

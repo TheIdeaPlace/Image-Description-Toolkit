@@ -11,9 +11,12 @@
 - A batch, another download, or opening another workspace waits until a download finishes or is stopped. They shared one progress window, and the pictures could go into the wrong workspace.
 - After a download without processing, describing one picture updates the list again.
 
-**Embedding descriptions in TIFF, PNG and WebP pictures (#608)**
-- An error while a description is being embedded leaves the picture as it was. The new file was written over the one still being read, and a failed save could leave it empty.
-- Embedding in a compressed TIFF works with Pillow 13.1.
+**Embedding descriptions in pictures (#608)**
+- Embedding changes only a picture's metadata. TIFF, PNG and WebP pictures were decoded and saved again, which cut animations to one frame, changed the pixels of WebP pictures, dropped a PNG's date, orientation and resolution, and damaged uncompressed TIFFs whose pages differ in size.
+- An error while embedding, such as a full disk, leaves the picture as it was. The new file is written beside it and then takes its place. A failed save could leave the picture empty.
+- Embedding works in uncompressed grayscale, RGBA and CMYK TIFFs on Windows.
+- A picture named for another format, such as a JPEG called `.png`, is handled as what it is.
+- Pillow 13.1.0 is the minimum, for its security fixes.
 
 **Blank descriptions**
 - `idt describe` counts a blank answer from a provider as a failure, and the picture stays undescribed, so the next run tries it again. It was saved as a description with no text (#474, #601).

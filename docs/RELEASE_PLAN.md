@@ -229,7 +229,8 @@ from a frame to its video (all optional in #595 and #596), and #123.
 without leaving anything behind.
 
 **Areas:** ImageDescriber's Load Images From URL, Save, Save As and video commands (#602), and
-blank answers in `idt describe` (#474). Left for later: #604.
+blank answers in `idt describe` (#474). Also in it: embedding that changes only the metadata and
+never risks the picture (#608). Left for later: #604.
 
 ### 4.10: plain text where people read, and video frames that stay put
 
