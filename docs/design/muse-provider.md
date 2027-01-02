@@ -41,7 +41,7 @@ Measured 2027-01-02 against the live service and CLI. No code changes were made 
 | Official pay-per-token rates | Wonder $4/$20, Spark $1.25/$4.25, Ember 1.1 $0.07/$0.35, cached input $0.20/$0.15/$0.002 ([pricing](https://dev.meta.ai/docs/pricing-rate-limits)); Ember 1.0 has long-context tiers past 200K input, 1.1 has none |
 | All six have 1,048,576 context | Model pages; Ember max output 524,288 (Spark/Wonder max output unpublished — record `None`, per the catalog contract) |
 
-**Blocker for API-path verification.** Kelly's key lists models but Chat Completions returns `402 Billing verification failed` until billing is set up on the Meta team. So the API wire shape (usage object, refusal/error shapes, `reasoning_effort` acceptance) is designed from docs, not verified. Nothing in §3 is final until one billed call succeeds. CLI-path work (§4) is unaffected.
+**API verification: done.** Billing was set up on the Meta team on 2027-01-02 and the wire shape is now verified live: usage object carries `prompt_tokens`/`completion_tokens` plus `completion_tokens_details.reasoning_tokens` (OpenAI's shape exactly); unknown models fail with 404 `model_not_found` ("The requested model was not found…"); and `reasoning_effort: "minimal"` is accepted. The `minimal` default is load-bearing, not caution: at default effort a 120-token cap returned `finish_reason: length` with all 120 tokens burned on reasoning and no text; the same call at `minimal` returned a correct one-sentence description with 58 reasoning tokens.
 
 ---
 
@@ -154,7 +154,7 @@ Sequencing: phase 0 app-kit → phase 1 `muse` API end to end → phase 2 `muse-
 5. **Spark/Wonder `max_output`:** proposal `None` (unknown) per the catalog contract until Meta publishes figures — callers use their documented fallbacks.
 6. **Picker labels:** `Muse (API key)` / `Muse (Muse plan, via Muse CLI)` — wordy but consistent with the Codex pattern. Alternatives welcome.
 7. **Wonder Full:** confirm out of scope.
-8. **402 billing on Kelly's key** blocks all of §3's verification — Kelly action at `dev.meta.ai/billing`.
+8. ~~**402 billing on Kelly's key** blocks all of §3's verification~~ — resolved 2027-01-02: billing is set up and §3's wire shape is verified (see §2).
 
 ---
 
