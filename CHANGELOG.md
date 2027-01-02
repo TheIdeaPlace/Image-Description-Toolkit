@@ -16,6 +16,8 @@
 - An error while embedding, such as a full disk, leaves the picture as it was. The new file is written beside it and then takes its place. A failed save could leave the picture empty.
 - Embedding works in uncompressed grayscale, RGBA and CMYK TIFFs on Windows.
 - A picture named for another format, such as a JPEG called `.png`, is handled as what it is.
+- A JPEG keeps its resolution, and a PNG keeps ratings and keywords stored as XMP.
+- A read-only picture, such as one from a CD, can be embedded as a copy. The copy was read-only too, so it got no description.
 - Pillow 13.1.0 is the minimum, for its security fixes.
 
 **Blank descriptions**

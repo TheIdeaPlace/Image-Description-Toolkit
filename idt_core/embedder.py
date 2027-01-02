@@ -32,9 +32,11 @@ from __future__ import annotations
 
 import html as _html
 import io
+import logging
 import os
 import re
 import shutil
+import stat
 import struct
 import sys
 import tempfile
@@ -50,6 +52,8 @@ from .image_item import ImageItem
 from .project import Project
 from .scanner import is_heic
 from .converter import save_heic_copy, load_for_api
+
+logger = logging.getLogger(__name__)
 
 # ------------------------------------------------------------------ #
 # Namespace constants                                                  #
@@ -114,9 +118,17 @@ def embed_image_file(
         raise FileExistsError(f"Destination already exists: {dest}")
 
     dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(source, dest)
+    _copy_writable(source, dest)
 
     _embed_by_format(dest, description)
+
+
+def _copy_writable(source: Path, dest: Path) -> None:
+    """Copy a picture so the copy can be written to, even when the original is read-only."""
+    if dest.exists():
+        dest.chmod(dest.stat().st_mode | stat.S_IWUSR)
+    shutil.copy2(source, dest)
+    dest.chmod(dest.stat().st_mode | stat.S_IWUSR)
 
 
 def _replace_contents(path: Path, data: bytes) -> None:
@@ -136,10 +148,15 @@ def _replace_contents(path: Path, data: bytes) -> None:
             out.flush()
             os.fsync(out.fileno())
         _swap_in(temp, path)
-    except BaseException:
+    except BaseException as exc:
         # If the picture itself has gone, the new file is the only copy: keep it.
-        if path.exists():
-            temp.unlink(missing_ok=True)
+        if not path.exists() and temp.exists():
+            raise RuntimeError(f"{path.name} couldn't be put back. The picture is in "
+                               f"{temp}. Rename that file to {path.name}.") from exc
+        temp.unlink(missing_ok=True)
+        if isinstance(exc, PermissionError):
+            raise PermissionError(f"{path.name} couldn't be replaced. It may be open in "
+                                  "another program.") from exc
         raise
 
 
@@ -153,6 +170,7 @@ def _swap_in(temp: Path, path: Path) -> None:
         if swap(str(path), str(temp), None, 0, None, None):
             return
         # Some network drives don't support it.
+        logger.warning("ReplaceFileW failed for %s; its creation date may change", path)
     elif sys.platform == "darwin":
         import ctypes
         # Permissions, and extended attributes: Finder's tags and comments.
@@ -265,7 +283,7 @@ class Embedder:
             return dest
 
         dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(work_src, dest)
+        _copy_writable(work_src, dest)
 
         # Other formats: copy is made but no metadata written (rare)
         _embed_by_format(dest, description)
@@ -284,6 +302,12 @@ class Embedder:
 
 def _embed_jpeg(data: bytes, description: str) -> bytes:
     """A JPEG's bytes with EXIF UserComment + XMP dc:description written."""
+    # piexif drops the JFIF header, which holds the resolution: set it aside.
+    jfif = b""
+    if data[2:4] == b"\xff\xe0":
+        jfif = data[2:4 + int.from_bytes(data[4:6], "big")]
+        data = data[:2] + data[2 + len(jfif):]
+
     # --- EXIF (lossless via piexif) ---
     try:
         import piexif
@@ -308,7 +332,8 @@ def _embed_jpeg(data: bytes, description: str) -> bytes:
     else:
         xmp_str = _build_minimal_xmp(description)
 
-    return _inject_xmp_into_jpeg(data, xmp_str)
+    data = _inject_xmp_into_jpeg(data, xmp_str)
+    return data[:2] + jfif + data[2:]
 
 
 def _extract_xmp_from_jpeg(data: bytes) -> Optional[bytes]:
@@ -476,6 +501,16 @@ def _png_chunk(kind: bytes, body: bytes) -> bytes:
     return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
 
 
+def _merged_png_xmp(chunk: bytes, description: str) -> str:
+    """The XMP of an iTXt chunk with the description set, keeping ratings and keywords."""
+    try:
+        rest = chunk.split(b"\0", 1)[1]
+        text = rest[2:].split(b"\0", 2)[2]
+        return _update_xmp_description(zlib.decompress(text) if rest[0] else text, description)
+    except (IndexError, zlib.error):
+        return _build_minimal_xmp(description)
+
+
 def _embed_png(data: bytes, description: str) -> bytes:
     """A PNG's bytes with a Description text chunk and an XMP iTXt chunk."""
     def international(keyword: bytes, text: str) -> bytes:
@@ -486,9 +521,9 @@ def _embed_png(data: bytes, description: str) -> bytes:
     except UnicodeEncodeError:
         plain = international(b"Description", description)
     # XMP is what Apple Photos and modern apps read.
-    ours = plain + international(b"XML:com.adobe.xmp", _build_minimal_xmp(description))
+    xmp = _build_minimal_xmp(description)
 
-    out, pos, added = [_PNG_SIGNATURE], len(_PNG_SIGNATURE), False
+    out, pos, added = [_PNG_SIGNATURE], len(_PNG_SIGNATURE), 0
     while pos < len(data):
         if pos + 12 > len(data):
             raise ValueError("the file is damaged")
@@ -499,9 +534,10 @@ def _embed_png(data: bytes, description: str) -> bytes:
         replaced = (kind in (b"tEXt", b"zTXt", b"iTXt")
                     and data[pos + 8:end - 4].split(b"\0", 1)[0]
                     in (b"Description", b"XML:com.adobe.xmp"))
+        if kind == b"iTXt" and replaced and data[pos + 8:].startswith(b"XML:"):
+            xmp = _merged_png_xmp(data[pos + 8:end - 4], description)
         if kind == b"IDAT" and not added:
-            out.append(ours)
-            added = True
+            added = len(out)
         if not replaced:
             out.append(data[pos:end])
         pos = end
@@ -509,6 +545,7 @@ def _embed_png(data: bytes, description: str) -> bytes:
             break
     if not added:
         raise ValueError("the file is damaged")
+    out.insert(added, plain + international(b"XML:com.adobe.xmp", xmp))
     out.append(data[pos:])                      # anything after the end, as it was
     return b"".join(out)
 
@@ -592,7 +629,10 @@ def _embed_webp(data: bytes, description: str) -> bytes:
         if kind == b"EXIF":
             # piexif takes the JPEG form, with this prefix.
             prefix = b"" if body.startswith(b"Exif\0\0") else b"Exif\0\0"
-            exif_dict = piexif.load(prefix + body)
+            try:
+                exif_dict = piexif.load(prefix + body)
+            except Exception:
+                pass                            # unreadable: start again, as for JPEG
             break
     exif_dict["Exif"][piexif.ExifIFD.UserComment] = piexif.helper.UserComment.dump(
         description, encoding="unicode"

@@ -13,7 +13,10 @@ TEXT = "A red door, caf\u00e9 \u201copen\u201d."
 
 
 def _noise(mode="RGB", size=(120, 90)):
-    return Image.effect_noise(size, 60).convert(mode)
+    image = Image.effect_noise(size, 60).convert(mode)
+    if mode == "RGBA":
+        image.putalpha(Image.linear_gradient("L").resize(size))
+    return image
 
 
 def _tiff_pages(compression=None):
@@ -196,3 +199,60 @@ def test_a_mac_keeps_finder_attributes(tmp_path):
     found = subprocess.run(["xattr", "-p", "com.example.note", str(path)],
                            capture_output=True, text=True, check=True)
     assert found.stdout.strip() == "kept"
+
+
+@pytest.mark.parametrize("bad", [b"", b"garbage!"])
+def test_a_webp_with_unreadable_exif_still_gets_its_description(tmp_path, bad):
+    path = tmp_path / "bad.webp"
+    _noise().save(path, exif=b"Exif\0\0" + b"x" * 8)
+    data = path.read_bytes()
+    at = data.index(b"EXIF")
+    data = data[:at] + b"EXIF" + len(bad).to_bytes(4, "little") + bad
+    path.write_bytes(data[:4] + (len(data) - 8).to_bytes(4, "little") + data[8:])
+    embed_image_file(path, TEXT, path)
+    assert _description(path) == TEXT
+
+
+def test_a_read_only_original_can_be_embedded_as_a_copy_twice(tmp_path):
+    source, dest = tmp_path / "card.jpg", tmp_path / "out" / "card.jpg"
+    _noise().save(source)
+    before = source.read_bytes()
+    source.chmod(0o444)
+    try:
+        embed_image_file(source, "first", dest)
+        dest.chmod(0o444)
+        embed_image_file(source, TEXT, dest)
+        assert _description(dest) == TEXT
+        assert source.read_bytes() == before and not os.access(source, os.W_OK)
+    finally:
+        source.chmod(0o644)
+
+
+@pytest.mark.parametrize("with_exif", [False, True])
+def test_a_jpeg_keeps_its_resolution(tmp_path, with_exif):
+    path = tmp_path / "scan.jpg"
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    _noise().save(path, dpi=(300, 300), **({"exif": exif} if with_exif else {}))
+    for _ in range(2):
+        embed_image_file(path, TEXT, path)
+    assert path.read_bytes().count(b"JFIF\0") == 1
+    with Image.open(path) as img:
+        assert round(img.info["dpi"][0]) == 300
+        assert img.getexif().get(0x0112) == (6 if with_exif else None)
+    assert _description(path) == TEXT
+
+
+@pytest.mark.parametrize("packed", [False, True])
+def test_a_png_keeps_its_rating(tmp_path, packed):
+    path = tmp_path / "rated.png"
+    xmp = ('<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/'
+           '22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/'
+           '1.0/" xmp:Rating="4"/></rdf:RDF></x:xmpmeta>')
+    info = PngImagePlugin.PngInfo()
+    info.add_itxt("XML:com.adobe.xmp", xmp, zip=packed)
+    _noise().save(path, pnginfo=info)
+    embed_image_file(path, TEXT, path)
+    with Image.open(path) as img:
+        saved = img.text["XML:com.adobe.xmp"]
+    assert 'Rating="4"' in saved and TEXT in saved
