@@ -1638,7 +1638,7 @@ def cmd_download(args):
     """
     Download images from a URL into a workspace, and optionally describe them.
 
-    idt download https://www.nytimes.com/ --max 20 --describe --prompt aialttext
+    idt download https://example.com/news --max 20 --describe --prompt aialttext
     """
     from idt_core.downloader import download_into_workspace
     from idt_core.config import UserConfig
@@ -1676,6 +1676,14 @@ def cmd_download(args):
     except ImportError as e:
         print(f"Error: {e}", file=sys.stderr)
         print("Install with: pip install requests beautifulsoup4", file=sys.stderr)
+        sys.exit(1)
+    except Exception as e:
+        import requests
+        if not isinstance(e, requests.exceptions.RequestException):
+            raise
+        from idt_core.downloader import fetch_error_text
+        print(f"Error: Couldn't download images from {args.url}. {fetch_error_text(e)}",
+              file=sys.stderr)
         sys.exit(1)
 
     if not args.quiet:
@@ -3623,7 +3631,7 @@ Examples:
   idt describe ~/Pictures/Vacation/ --prompt concise --limit 10 --embed
   idt describe ~/Pictures/Vacation/ --geocode            # add city/state to prompt context
   idt describe ~/Pictures/Web/ --prompt aialttext --quiet
-  idt download https://www.nytimes.com/ --max 20 --describe --prompt aialttext
+  idt download https://example.com/news --max 20 --describe --prompt aialttext
   idt download https://example.com/gallery ~/Photos/web --max 50
   idt status ~/Pictures/Vacation/
   idt status ~/Pictures/ --all                          # show all projects under a directory

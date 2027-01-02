@@ -102,6 +102,7 @@ def _frame(photo: Path, root: Path, monkeypatch, description: str = ""):
                                   items={str(photo): SimpleNamespace(descriptions=[])}),
         workspace_file=None,
         _checkpointer=SimpleNamespace(snapshot_seq=lambda: 0),
+        _ensure_workspace=lambda: None,
         _resolve_copy_originals=lambda: False,
         _run_with_progress=lambda stage, total, work: work(lambda *a: None),
         _remember_saved=lambda *a, **k: None,

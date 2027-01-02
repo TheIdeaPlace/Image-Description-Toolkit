@@ -22,6 +22,7 @@ from pathlib import Path
 #: update_progress, which keeps it selected through rebuilds).
 STOPPING_PREFIX = "Stopping:"
 STOPPING_LINE = f"{STOPPING_PREFIX} finishing the current video or save…"
+STOPPING_DOWNLOAD_LINE = f"{STOPPING_PREFIX} finishing the current picture…"
 
 
 def _row_label(row: str) -> str:
@@ -50,7 +51,7 @@ def _is_stopping_row(row: str) -> bool:
     """The Stopping row, as mark_stopping appends it or a rebuild shows it.
     Matched on the whole line, not "Stopping:" anywhere, so a file name or a
     description containing that word is never mistaken for it."""
-    return row.endswith(STOPPING_LINE)
+    return row.endswith((STOPPING_LINE, STOPPING_DOWNLOAD_LINE))
 
 
 # "claude-code" -> "Claude Code". idt_core imports the same way in dev and
@@ -167,6 +168,11 @@ class BatchProgressDialog(wx.Dialog):
         self.stage_index = 0
         self.stage_count = 0
         self._describing = describing
+        self._stopping_line = STOPPING_LINE
+        # What Stop asks. A download, which can't be resumed, sets its own.
+        self.stop_question = (
+            "Stop batch processing?\n\n"
+            "Progress will be saved. You can resume later by reopening this workspace.")
         # "45%, 9 of 20 images described", put at the front of the title
         # while images are being described (#412). None otherwise.
         self._title_progress = None
@@ -511,8 +517,8 @@ class BatchProgressDialog(wx.Dialog):
 
         # While stopping, every rebuild keeps saying so (it used to be wiped by
         # the first progress tick after Stop), alongside any caller's own status.
-        status_lines = [STOPPING_LINE] if self._stopping else []
-        if status_message and status_message != STOPPING_LINE:
+        status_lines = [self._stopping_line] if self._stopping else []
+        if status_message and status_message != self._stopping_line:
             status_lines.append(status_message)
 
         # ── Optional status message (e.g. MLX model loading / download) ─────
@@ -680,8 +686,7 @@ class BatchProgressDialog(wx.Dialog):
         # Confirm before stopping
         result = ask_yes_no(
             self,
-            "Stop batch processing?\n\n"
-            "Progress will be saved. You can resume later by reopening this workspace."
+            self.stop_question
         )
 
         if result:
@@ -689,12 +694,13 @@ class BatchProgressDialog(wx.Dialog):
             if hasattr(self.parent_window, 'on_stop_batch'):
                 self.parent_window.on_stop_batch()
 
-    def mark_stopping(self):
+    def mark_stopping(self, line: str = STOPPING_LINE):
         """Stop was pressed while frames were extracting or the workspace was
         saving: that work finishes its current step first. Say so in the window
         (and its title, which a screen reader announces) instead of closing it,
         so the wait isn't silent; Stop and Pause no longer apply."""
         self._stopping = True
+        self._stopping_line = line
         # Its Close button only hides it. Focus moved into a hidden window
         # went nowhere for the whole save, so bring it back first.
         if not self.IsShown():
@@ -710,7 +716,7 @@ class BatchProgressDialog(wx.Dialog):
         row = next((i for i in range(self.stats_list.GetCount())
                     if _is_stopping_row(self.stats_list.GetString(i))), wx.NOT_FOUND)
         if row == wx.NOT_FOUND:
-            self.stats_list.Append(STOPPING_LINE)
+            self.stats_list.Append(line)
             row = self.stats_list.GetCount() - 1
         self.stats_list.SetSelection(row)
         self.stats_list.EnsureVisible(row)

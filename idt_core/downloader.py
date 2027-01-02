@@ -251,6 +251,31 @@ def _download_one(
 # WebImageDownloader — standalone URL scraper used by the ImageDescriber GUI
 # ---------------------------------------------------------------------------
 
+def fetch_error_text(exc: Exception) -> str:
+    """Why a web page couldn't be fetched, in words for an error box."""
+    import requests
+
+    response = getattr(exc, "response", None)
+    if response is not None:
+        status = f"{response.status_code} {response.reason or ''}".strip()
+        if response.status_code in (401, 403, 429):
+            return (f"The website refused the request ({status}). Some websites "
+                    "don't allow programs to download their pages.")
+        return f"The website returned an error ({status})."
+    if (isinstance(exc, requests.exceptions.Timeout)
+            # A stall partway through the page arrives as a ConnectionError.
+            or "timed out" in str(exc).lower()):
+        return "The website took too long to respond."
+    if isinstance(exc, requests.exceptions.SSLError):
+        return "A secure connection to the website couldn't be made."
+    if isinstance(exc, requests.exceptions.ConnectionError):
+        return ("The website couldn't be reached. Check the address and your "
+                "internet connection.")
+    if isinstance(exc, requests.exceptions.ChunkedEncodingError):
+        return "The connection was lost while the page was downloading."
+    return f"The page couldn't be downloaded ({str(exc) or type(exc).__name__})."
+
+
 class WebImageDownloader:
     """Download images from a web page into a timestamped subdirectory.
 
@@ -273,6 +298,7 @@ class WebImageDownloader:
         timeout: int = 30,
         verbose: bool = False,
         progress_callback: Optional[Callable] = None,
+        should_stop: Optional[Callable[[], bool]] = None,
     ) -> None:
         import logging
         self.url = url
@@ -283,7 +309,12 @@ class WebImageDownloader:
         self.timeout = timeout
         self.verbose = verbose
         self.progress_callback = progress_callback
+        # Checked before each picture; those already downloaded are kept.
+        self.should_stop = should_stop or (lambda: False)
         self.actual_output_dir = self.output_dir
+        # Why the page itself couldn't be fetched, or None. download() returns (0, 0)
+        # then, the same as for a page with no pictures.
+        self.fetch_error: Optional[str] = None
         self._seen_hashes: set = set()
         self.logger = logging.getLogger(__name__)
 
@@ -312,6 +343,7 @@ class WebImageDownloader:
             resp.raise_for_status()
         except Exception as exc:
             self.logger.error(f"Failed to fetch {self.url}: {exc}")
+            self.fetch_error = fetch_error_text(exc)
             return 0, 0
 
         soup = BeautifulSoup(resp.text, "html.parser")
@@ -326,7 +358,7 @@ class WebImageDownloader:
         ok = fail = 0
 
         for i, (img_url, alt) in enumerate(entries, 1):
-            if self.max_images and ok >= self.max_images:
+            if self.should_stop() or (self.max_images and ok >= self.max_images):
                 break
             if self.progress_callback:
                 try:
