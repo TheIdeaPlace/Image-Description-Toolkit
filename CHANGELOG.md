@@ -11,6 +11,10 @@
 - A batch, another download, or opening another workspace waits until a download finishes or is stopped. They shared one progress window, and the pictures could go into the wrong workspace.
 - After a download without processing, describing one picture updates the list again.
 
+**Embedding descriptions in TIFF, PNG and WebP pictures (#608)**
+- An error while a description is being embedded leaves the picture as it was. The new file was written over the one still being read, and a failed save could leave it empty.
+- Embedding in a compressed TIFF works with Pillow 13.1.
+
 **Blank descriptions**
 - `idt describe` counts a blank answer from a provider as a failure, and the picture stays undescribed, so the next run tries it again. It was saved as a description with no text (#474, #601).
 

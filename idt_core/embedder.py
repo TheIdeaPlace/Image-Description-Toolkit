@@ -26,6 +26,7 @@ otherwise they are converted fresh and that copy is embedded into.
 from __future__ import annotations
 
 import html as _html
+import io
 import re
 import shutil
 import xml.etree.ElementTree as ET
@@ -106,6 +107,18 @@ def embed_image_file(
     shutil.copy2(source, dest)
 
     _embed_by_format(dest, description)
+
+
+def _save_over(img, path: Path, fmt: str, **options) -> None:
+    """Save *img* over the file it was opened from, without risking that file.
+
+    The finished file is built in memory first. Image.save(path) empties the file before
+    it has read everything it needs from it: with Pillow 13.1 an LZW TIFF then failed and
+    was left at 0 bytes, and any error partway through lost the picture the same way.
+    """
+    finished = io.BytesIO()
+    img.save(finished, fmt, **options)
+    path.write_bytes(finished.getvalue())
 
 
 def _embed_by_format(path: Path, description: str) -> None:
@@ -422,7 +435,7 @@ def _embed_png(path: Path, description: str) -> None:
         xmp_str = _build_minimal_xmp(description)
         meta.add_itxt("XML:com.adobe.xmp", xmp_str, lang="", tkey="")
 
-        img.save(path, "PNG", pnginfo=meta)
+        _save_over(img, path, "PNG", pnginfo=meta)
     except Exception as exc:
         raise RuntimeError(f"PNG embed failed for {path.name}: {exc}") from exc
 
@@ -462,7 +475,7 @@ def _embed_tiff(path: Path, description: str) -> None:
         ifd[_TIFF_XP_COMMENT] = description.encode("utf-16-le") + b"\x00\x00"
 
         extra = {"save_all": True, "append_images": frames[1:]} if len(frames) > 1 else {}
-        frames[0].save(path, "TIFF", tiffinfo=ifd, **extra)
+        _save_over(frames[0], path, "TIFF", tiffinfo=ifd, **extra)
     except Exception as exc:
         raise RuntimeError(f"TIFF embed failed for {path.name}: {exc}") from exc
 
@@ -495,6 +508,6 @@ def _embed_webp(path: Path, description: str) -> None:
             save_kwargs["lossless"] = True
         else:
             save_kwargs["quality"] = 95
-        img.save(path, "WEBP", **save_kwargs)
+        _save_over(img, path, "WEBP", **save_kwargs)
     except Exception as exc:
         raise RuntimeError(f"WebP embed failed for {path.name}: {exc}") from exc

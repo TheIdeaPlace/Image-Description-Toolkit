@@ -32,6 +32,12 @@ well, so this page covers all the recent changes. The downloads are at the end.
 - **One job at a time.** While pictures are downloading, ImageDescriber doesn't start a batch
   or another download, or open another workspace. Wait for the download to finish, or stop it.
 
+### Safer embedding in TIFF, PNG and WebP pictures
+
+- **An error while embedding a description no longer risks the picture.** IDT makes the whole
+  new file first, then replaces the old one. Before, a save that failed partway could leave the
+  picture empty ([#608](https://github.com/TheIdeaPlace/Image-Description-Toolkit/issues/608)).
+
 ### Blank descriptions
 
 - **`idt describe` no longer saves a blank description.** When a provider answers with no text,
