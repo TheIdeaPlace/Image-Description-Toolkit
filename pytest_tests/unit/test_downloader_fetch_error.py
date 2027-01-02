@@ -19,7 +19,9 @@ def _http_error(status, reason):
     (requests.exceptions.ConnectTimeout("x"), "took too long"),
     (requests.exceptions.SSLError("x"), "secure connection"),
     (requests.exceptions.ConnectionError("x"), "couldn't be reached"),
-    (ValueError("odd"), "odd"),
+    (requests.exceptions.ConnectionError("Read timed out."), "took too long"),
+    (requests.exceptions.ChunkedEncodingError("IncompleteRead"), "connection was lost"),
+    (ValueError("odd"), "couldn't be downloaded (odd)"),
 ])
 def test_fetch_error_text(exc, expected):
     assert expected in fetch_error_text(exc)

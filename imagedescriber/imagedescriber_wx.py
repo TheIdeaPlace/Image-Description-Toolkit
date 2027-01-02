@@ -188,7 +188,7 @@ except ImportError:
 
 # Phase 3: Import batch progress dialog
 try:
-    from batch_progress_dialog import BatchProgressDialog
+    from batch_progress_dialog import BatchProgressDialog, STOPPING_DOWNLOAD_LINE
 except ImportError:
     BatchProgressDialog = None
 
@@ -3165,6 +3165,10 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
             show_error(self, "Download settings dialog not available.")
             return
 
+        # One job at a time: a download and a batch share the progress window.
+        if self._refuse_if_batch_busy():
+            return
+
         # Show settings dialog
         dialog = DownloadSettingsDialog(self)
         if dialog.ShowModal() != wx.ID_OK:
@@ -3211,7 +3215,11 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
                 self,
                 total_images=settings.get('max_images', 100) if settings.get('max_images') else 100
             )
+            self.batch_progress_dialog.stop_question = (
+                "Stop downloading?\n\nPictures already downloaded are kept.")
+            self.batch_progress_dialog.pause_button.Enable(False)   # a download can't pause
             self.batch_progress_dialog.Show()
+            self.show_batch_progress_item.Enable(True)
 
         # Start worker thread (store as instance variable to prevent GC)
         self.download_worker = DownloadProcessingWorker(
@@ -3267,7 +3275,7 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
             # reads as a hang. Show the progress dialog instead. The file count is
             # unknown until the scan finishes, so this stage runs in unknown-total
             # mode (running count, pulsing gauge).
-            if not self._batch_worker_running():
+            if not self._progress_window_in_use():
                 self._ensure_progress_dialog({}, 0)
                 self._begin_stage(f"Scanning {dir_path.name}", 0)
 
@@ -4890,6 +4898,16 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         worker = getattr(self, 'batch_worker', None)
         return bool(worker is not None and worker.is_alive())
 
+    def _download_running(self) -> bool:
+        """True while Load From URL is downloading."""
+        worker = getattr(self, 'download_worker', None)
+        return bool(worker is not None and worker.is_alive())
+
+    def _progress_window_in_use(self) -> bool:
+        """True while a describe batch or a download owns the progress window. A scan or
+        a save started meanwhile must not close or relabel it."""
+        return self._batch_worker_running() or self._download_running()
+
     # ----- run lifecycle: one batch at a time ----- #
     # A run has a "preparing" phase (frame extraction, then the pre-describe
     # save) before its describe worker exists, and after Stop a worker keeps
@@ -4926,6 +4944,10 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         if stopping is not None and stopping.is_alive():
             return ("The batch you stopped is still finishing the image in progress. "
                     "Try again in a moment.")
+        download = getattr(self, 'download_worker', None)
+        if download is not None and download.is_alive():
+            return ("Pictures are still being downloaded. Wait for that to finish, or stop "
+                    "it from the progress window or Process > Stop All Processing (Ctrl+.).")
         # Extract Video Frames clears and refills a video's frame folder; a
         # batch extracting or describing the same video meanwhile loses frames.
         video = self.video_worker
@@ -4952,7 +4974,8 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         message = self._batch_busy_message()
         if message:
             logger.info(f"Workspace change refused: {message}")
-            show_info(self, "The open workspace can't be replaced while a batch "
+            user = "a download" if self._download_running() else "a batch"
+            show_info(self, f"The open workspace can't be replaced while {user} "
                             "is using it.\n\n" + message)
             return True
         return False
@@ -5135,7 +5158,7 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
                     # running batch and pushed the counter past its own total
                     # ("Saving workspace (step 4 of 3)"). Give this work its
                     # own throwaway dialog instead.
-                    standalone = self._batch_worker_running()
+                    standalone = self._progress_window_in_use()
                     if standalone:
                         dlg = BatchProgressDialog(self, total) if BatchProgressDialog else None
                         if dlg:
@@ -7375,6 +7398,10 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         # Check if this is a download completion
         if not is_batch and hasattr(event, 'step_name') and event.step_name == "download":
             logger.info("Detected download completion")
+            # Its worker posts this as its last act and may still be alive; it is done.
+            self.download_worker = None
+            stopped = getattr(event, 'stopped', False)
+            user_elsewhere = self._user_in_another_window()
             output_dir = Path(event.output_dir)
 
             # Close the progress dialog and clear _batch_active, which stayed set after a
@@ -7461,14 +7488,12 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
                 process_after = self.current_download_settings.get('process_after', False)
                 processing_options = self.current_download_settings.get('processing_options')
 
-            # Clear download settings and worker
+            # Clear download settings
             if hasattr(self, 'current_download_settings'):
                 del self.current_download_settings
-            if hasattr(self, 'download_worker'):
-                self.download_worker = None
 
             # If auto-process enabled, start batch processing
-            if process_after and downloaded_images:
+            if process_after and downloaded_images and not stopped:
                 self.auto_process_downloaded_images(
                     [str(img) for img in downloaded_images],
                     options=processing_options
@@ -7481,9 +7506,13 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
                 doc_name = Path(self.workspace_file).name if self.workspace_file else "Untitled"
                 self.update_window_title("ImageDescriber", doc_name)
 
-                show_info(self, f"Downloaded {len(downloaded_images)} images from URL.\n\n"
-                               f"Images saved to: {output_dir}")
-                self._focus_current_mode()
+                show_info(user_elsewhere or self,
+                          ("Download stopped.\n\n" if stopped else "")
+                          + f"Downloaded {len(downloaded_images)} images from URL.\n\n"
+                          f"Images saved to: {output_dir}")
+                if not user_elsewhere:
+                    # Not at once: the closing box takes focus back (#493).
+                    wx.CallAfter(self._focus_current_mode)
 
             self.SetStatusText(f"Download complete: {len(downloaded_images)} images added", 0)
             return
@@ -7749,20 +7778,32 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         self._focus_current_mode()
         self.SetStatusText("Workflow failed", 0)
 
+    def _user_in_another_window(self):
+        """The window the user is in, such as the chat window, or None when that's the
+        main window or its progress window. A message about finished work goes over it and
+        leaves focus there."""
+        active = wx.GetActiveWindow()
+        if active is None or active is self or active is self.batch_progress_dialog:
+            return None
+        return active
+
     def _on_download_failed(self, error: str) -> None:
         """Load From URL failed: close its progress window, then say why."""
         settings = getattr(self, 'current_download_settings', None) or {}
         if hasattr(self, 'current_download_settings'):
             del self.current_download_settings
         self.download_worker = None
+        user_elsewhere = self._user_in_another_window()
         self._close_progress_dialog()
+        # The list isn't updated during a download; a picture described meanwhile shows now.
+        self.refresh_image_list()
         doc_name = Path(self.workspace_file).name if self.workspace_file else "Untitled"
         self.update_window_title("ImageDescriber", doc_name)
-        self.Raise()
-        self.SetFocus()
-        show_error(self, f"Couldn't download images from {settings.get('url') or 'the URL'}."
+        show_error(user_elsewhere or self, f"Couldn't download images from {settings.get('url') or 'the URL'}."
                          f"\n\n{error}")
-        self._focus_current_mode()
+        if not user_elsewhere:
+            # Not at once: the closing box takes focus back (#493).
+            wx.CallAfter(self._focus_current_mode)
         self.SetStatusText("Download failed", 0)
 
     # Directory scan event handlers (for async file loading performance)
@@ -7819,7 +7860,7 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         # Mirror into the progress dialog — the status bar alone is silent to a
         # screen reader. Unknown total, so this shows a running count. Skipped
         # while a batch is describing, so a scan cannot overwrite its progress.
-        if not self._batch_worker_running() and self._run_cancel is None:
+        if not self._progress_window_in_use() and self._run_cancel is None:
             self._stage_progress(event.files_found, 0, event.message)
 
     def on_scan_complete(self, event):
@@ -7829,7 +7870,7 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
 
         # Land the scan stage on its final count before the dialog goes away, so
         # the last thing announced is the real total rather than a stale figure.
-        if (self.batch_progress_dialog and not self._batch_worker_running()
+        if (self.batch_progress_dialog and not self._progress_window_in_use()
                 and self._run_cancel is None):
             self._stage_last_paint = 0.0
             self.batch_progress_dialog.update_progress(
@@ -7862,7 +7903,7 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
             logger.info("Scan complete — resuming deferred on_process_all")
             # Leave the dialog open: on_process_all reuses it for its own stages.
             wx.CallAfter(self.on_process_all, None, skip_existing, preset)
-        elif not self._batch_worker_running() and self._run_cancel is None:
+        elif not self._progress_window_in_use() and self._run_cancel is None:
             # Nothing follows the scan, so retire the dialog (unless a run is
             # extracting frames or saving: the dialog is that run's).
             self._close_progress_dialog()
@@ -7871,7 +7912,7 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
         """Handle directory scan failure"""
         # Retire the scan dialog before the modal error, so it isn't left
         # stranded behind the message box at a partial count.
-        if not self._batch_worker_running() and self._run_cancel is None:
+        if not self._progress_window_in_use() and self._run_cancel is None:
             self._close_progress_dialog()
         show_error(self, f"Error scanning directory:\n{event.error}")
         self.SetStatusText("Directory scan failed", 0)
@@ -8297,6 +8338,11 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
             return
 
         if not self.batch_worker:
+            if self._download_running():
+                # Its completion event closes the window and says what was downloaded.
+                self.download_worker.stop()
+                if self.batch_progress_dialog:
+                    self.batch_progress_dialog.mark_stopping(STOPPING_DOWNLOAD_LINE)
             return
 
         # Describing alongside frame extraction (#344): stop that too. This
@@ -8849,6 +8895,7 @@ class ImageDescriberFrame(wx.Frame, ModifiedStateMixin):
             self.batch_progress_dialog = BatchProgressDialog(
                 self, total_images=len(to_process), describing=True)
             self.batch_progress_dialog.Show()
+            self.show_batch_progress_item.Enable(True)
 
         # Get API key for the provider
         api_key = self.get_api_key_for_provider(options['provider'])

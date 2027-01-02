@@ -2178,6 +2178,11 @@ class DownloadProcessingWorker(threading.Thread):
         self.workspace_dir = workspace_dir
         self.settings = settings
         self.output_dir = workspace_dir / "downloaded_images"
+        self._stop_event = threading.Event()
+
+    def stop(self):
+        """Stop after the picture being downloaded. Those already here are kept."""
+        self._stop_event.set()
     
     def run(self):
         """Run the download process."""
@@ -2202,13 +2207,14 @@ class DownloadProcessingWorker(threading.Thread):
                 min_height=self.settings.get('min_height', 0),
                 max_images=self.settings.get('max_images', None),
                 progress_callback=self._post_progress,
+                should_stop=self._stop_event.is_set,
                 verbose=True
             )
             
             # Download images
             downloaded_count, failed_count = downloader.download()
             
-            if downloader.fetch_error:
+            if downloader.fetch_error and not self._stop_event.is_set():
                 # The page never arrived. It used to end as "Downloaded 0 images".
                 self._post_failure(downloader.fetch_error)
                 return
@@ -2226,6 +2232,7 @@ class DownloadProcessingWorker(threading.Thread):
             )
             # Add download-specific attributes
             evt.step_name = "download"
+            evt.stopped = self._stop_event.is_set()
             evt.files_processed = downloaded_count
             wx.PostEvent(self.parent_window, evt)
             

@@ -74,6 +74,10 @@ def frame(_frame, monkeypatch, tmp_path):
     f.clear_modified()
 
 
+class Site:
+    hold: threading.Event
+
+
 @pytest.fixture
 def site():
     """A web page on this PC with two pictures, one with alt text."""
@@ -95,6 +99,8 @@ def site():
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             kind, body = pages.get(self.path, (None, b""))
+            if self.path == "/one.jpg":
+                hold.wait(20)
             self.send_response(200 if kind else 403 if self.path == "/refused" else 404)
             self.send_header("Content-Type", kind or "text/plain")
             self.send_header("Content-Length", str(len(body)))
@@ -103,9 +109,13 @@ def site():
 
         def log_message(self, *a): pass
 
+    hold = threading.Event()         # cleared, the first picture doesn't arrive
+    hold.set()
+    Site.hold = hold
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_address[1]}/"
+    hold.set()
     server.shutdown()
     server.server_close()
 
@@ -119,7 +129,7 @@ def _wait(done, what, timeout=30.0):
         time.sleep(0.02)
 
 
-def _accept_download_of(url, monkeypatch):
+def _accept_download_of(url, monkeypatch, process_after=False):
     import imagedescriber_wx
 
     class DownloadSettings:
@@ -128,7 +138,7 @@ def _accept_download_of(url, monkeypatch):
         def Destroy(self): pass
         def get_settings(self):
             return {"url": url, "min_width": 0, "min_height": 0, "max_images": 5,
-                    "process_after": False, "preserve_alt_text": True}
+                    "process_after": process_after, "preserve_alt_text": True}
 
     monkeypatch.setattr(imagedescriber_wx, "DownloadSettingsDialog", DownloadSettings)
 
@@ -172,6 +182,77 @@ def test_a_site_that_refuses_the_download_is_an_error_not_zero_images(
     assert "refused the request (403 Forbidden)" in message and site in message
     assert frame.batch_progress_dialog is None and frame._batch_active is False
     assert frame.download_worker is None
+
+
+def test_downloaded_pictures_go_on_to_processing(frame, site, monkeypatch):
+    """The dialog's default: process after the download, from a window with nothing open."""
+    import imagedescriber_wx
+    started = []
+
+    class Options:
+        def __init__(self, *a, **k): pass
+        def ShowModal(self): return wx.ID_OK
+        def Destroy(self): pass
+        def get_config(self):
+            return {"provider": "ollama", "model": "m", "prompt_style": "narrative"}
+
+    class Worker:
+        def __init__(self, parent, paths, *a, **k): started.append(paths)
+        def start(self): pass
+        def is_alive(self): return False
+
+    monkeypatch.setattr(imagedescriber_wx, "ProcessingOptionsDialog", Options)
+    monkeypatch.setattr(imagedescriber_wx, "BatchProcessingWorker", Worker)
+    monkeypatch.setattr(frame, "batch_worker", None)
+    _accept_download_of(site, monkeypatch, process_after=True)
+    frame.on_load_from_url(None)
+    _wait(lambda: started or frame.test_infos or frame.test_errors, "the download")
+
+    assert frame.test_errors == [] and frame.test_infos == []
+    assert len(started) == 1 and len(started[0]) == 2
+    assert frame._batch_active is True, "the list waits for the batch"
+    frame._close_progress_dialog()
+
+
+def test_a_running_download_refuses_other_jobs_and_stops(frame, site, monkeypatch):
+    Site.hold.clear()
+    _accept_download_of(site, monkeypatch, process_after=False)
+    frame.on_load_from_url(None)
+    window, worker = frame.batch_progress_dialog, frame.download_worker
+    try:
+        assert not window.pause_button.IsEnabled()
+        assert "Stop downloading?" in window.stop_question
+        frame.on_load_from_url(None)                   # a second download
+        assert frame._refuse_workspace_change() is True
+        assert len(frame.test_infos) == 2
+        assert all("still being downloaded" in str(i) for i in frame.test_infos)
+        assert frame.download_worker is worker and frame.batch_progress_dialog is window
+        frame.test_infos.clear()
+        frame.on_stop_batch()                          # what the Stop button calls
+        rows = [window.stats_list.GetString(i) for i in range(window.stats_list.GetCount())]
+        assert any("finishing the current picture" in row for row in rows)
+    finally:
+        Site.hold.set()
+    _wait(lambda: frame.test_infos or frame.test_errors, "stopping")
+
+    assert frame.test_errors == []
+    assert "Download stopped." in str(frame.test_infos[0])
+    assert "Downloaded 1 images" in str(frame.test_infos[0]), "the one that arrived is kept"
+    assert frame.batch_progress_dialog is None and frame._batch_busy_message() is None
+
+
+def test_a_download_that_crashes_is_reported(frame, site, monkeypatch):
+    import workers_wx
+
+    def crash(*a, **k):
+        raise RuntimeError("boom")
+    monkeypatch.setattr(workers_wx.WebImageDownloader, "download", crash)
+    monkeypatch.setattr(Path, "home", lambda: frame.test_root)     # its crash log
+    _accept_download_of(site, monkeypatch)
+    frame.on_load_from_url(None)
+    _wait(lambda: frame.test_errors, "the failure")
+    assert "boom" in str(frame.test_errors[0])
+    assert frame.batch_progress_dialog is None
 
 
 @pytest.mark.parametrize("command", ["on_save_workspace", "on_save_workspace_as"])
